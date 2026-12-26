@@ -30,9 +30,6 @@ STAMPS: dict[str, list[tuple[str, str]]] = {
             f"The active package version is `{VERSION}`",
         ),
     ],
-    "SALLY_HERMES_UPGRADE_PLAN.md": [
-        (r"\*\*Current Version:\*\* `[^`]*`", f"**Current Version:** `{VERSION}`"),
-    ],
 }
 
 # Lines that must not exist: the version is no longer an environment setting.
