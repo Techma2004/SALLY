@@ -1,0 +1,26 @@
+name: Phone app
+
+# Builds the Android app from this branch only. It never releases anything.
+on:
+  push:
+    branches: [feat/phone-app]
+    paths: ["phone/**", "web/**", ".github/workflows/phone-app.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-app
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: What this computer has
+        run: |
+          echo "$ANDROID_HOME"; ls "$ANDROID_HOME" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/platforms"
+          ls -l /dev/kvm; java -version; gradle --version | head -5; node --version
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep "system-images;android-3[4-6].*x86_64" | head
