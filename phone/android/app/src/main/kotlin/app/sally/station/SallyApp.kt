@@ -45,7 +45,7 @@ class SallyApp : Application() {
             BuildConfig.UPDATES, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
             cacheDir.resolve("update"), AndroidInstaller(this),
         )
-        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, ::changed)
+        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed)
         wake()
     }
 

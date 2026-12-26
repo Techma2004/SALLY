@@ -261,6 +261,14 @@ export function PhoneHelp({ commands }) {
         </p>
       </section>
       <section className="group">
+        <h2>Skills and plugins</h2>
+        <p>
+          A skill tells Sally how you want one kind of work done. She sees its name and
+          description, and reads the rest when she needs it. A plugin brings skills and
+          connections together. Neither can allow a job for you.
+        </p>
+      </section>
+      <section className="group">
         <h2>Reactions</h2>
         <p>
           Hold a message to react to it. Sally sees your reaction with your next message, and can

@@ -20,6 +20,7 @@ class Phone(
     private val vault: Vault,
     private val version: String,
     private val updates: Updates? = null,
+    project: Project = Project(),
     changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -28,11 +29,20 @@ class Phone(
     private val store = Store(db)
     private val upkeep = Upkeep(db)
     private val connections = Connections(db, vault)
+    private val skills = Skills(db, project)
+    private val plugins = Plugins(db, skills, connections, project)
     val jobs = Jobs(
         db, ::mika, clock,
         use = { call -> connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments")) },
         changed = changed,
     )
+
+    /** For the app: a SKILL.md that you chose from your files. */
+    fun addSkill(text: String): Answer = try {
+        Answer(200, skills.write(null, "", "", text))
+    } catch (problem: Problem) {
+        Answer(problem.status, json("detail" to problem.message))
+    }
 
     /** Moves everything on. Null: nothing to do until you act. */
     fun round(): Long? = jobs.round() ?: if (connections.signingIn) 1_000 else null
@@ -76,6 +86,22 @@ class Phone(
             }
 
             "model" -> return modelPage(method, id, data)
+            "skills" -> return when {
+                id == "look" -> plugins.look(data.text("link").orEmpty())
+                id == "install" -> plugins.install(data.text("link").orEmpty(), data.text("mark").orEmpty())
+                id == null && method == "POST" -> skills.write(null, data.text("name").orEmpty(), data.text("about").orEmpty(), data.text("text").orEmpty())
+                id == null -> json("skills" to list(skills.all()), "plugins" to list(plugins.all()))
+                action == "newer" -> plugins.newerSkill(id)
+                method == "PATCH" -> ok.also { skills.switch(id, data.getBoolean("on")) }
+                method == "PUT" -> skills.write(id, data.text("name").orEmpty(), data.text("about").orEmpty(), data.text("text").orEmpty())
+                method == "DELETE" -> ok.also { skills.remove(id) }
+                else -> throw Problem("Not found.", 404)
+            }
+            "plugins" -> return when {
+                action == "newer" -> plugins.newer(id!!)
+                method == "DELETE" -> ok.also { plugins.remove(id!!) }
+                else -> throw Problem("Not found.", 404)
+            }
             "connections" -> return when {
                 id == null && method == "POST" -> connections.add(data.text("name").orEmpty(), data.text("address").orEmpty(), data.text("key").orEmpty())
                 id == null -> json("servers" to list(connections.all()))
@@ -191,7 +217,7 @@ class Phone(
                 model != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
-                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names())
+                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names())
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
                     val onText = { text: String ->
@@ -205,7 +231,8 @@ class Phone(
                     }
                     val reply = thought.reply
                     reaction = thought.reaction
-                    if (thought.used.isNotEmpty()) route += Talk.FROM_TOOLS
+                    // Your own skills are no stranger's words, but what a service sent may be.
+                    if (thought.strange) route += Talk.FROM_TOOLS
                     val wanted = reply.wants.mapNotNull { context.numbered[it] }.filter { it.text("result") != null }
                     if (wanted.isNotEmpty()) {
                         // Nothing leaves yet. The screen asks you, and sends this message again on your yes.
@@ -244,7 +271,7 @@ class Phone(
         goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId) }
         // The model only proposes. It starts by itself only when it looks
         // something up and nothing but your own words was near it.
-        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.used?.isNotEmpty() == true || strange(it, message)) }
+        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.strange == true || strange(it, message)) }
         thought?.asked?.forEach { (tool, details) -> jobs.addCall(tool, details, channel, chatId, answerId) }
 
         send(
@@ -261,7 +288,7 @@ class Phone(
     /** [asked]: tools that wait for your yes. [used]: tools that already looked something up. */
     private class Thought(
         val reply: Model.Reply, val jobs: List<String>, val reaction: String?,
-        val asked: List<Pair<Connections.Tool, JSONObject>>, val used: List<String>,
+        val asked: List<Pair<Connections.Tool, JSONObject>>, val used: List<String>, val strange: Boolean,
     )
 
     /**
@@ -291,7 +318,7 @@ class Phone(
             val reply = model.talk(turns, own, offers, stopped, onText)
             reaction = reaction ?: reply.reaction
             jobs += reply.jobs
-            val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct())
+            val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null)
             if (reply.stopped || reply.wants.isNotEmpty() || reply.uses.isEmpty()) return done
 
             var more = tools
@@ -304,6 +331,13 @@ class Phone(
                         val fits = connections.fitting(use.details?.text("need").orEmpty())
                         more = (more + fits).distinctBy { it.id }.takeLast(MOST_TOOLS)
                         if (fits.isEmpty()) "No connected service has a tool for that." else "Now you can use: " + fits.joinToString { "${it.serverName}: ${it.title}" }
+                    }
+                    use.name == Model.Tool.OPEN.called -> {
+                        looked = true
+                        val name = use.details?.text("skill").orEmpty()
+                        val text = skills.open(name, use.details?.text("file"))
+                        if (text != null) used += "the skill $name"
+                        text?.take(MOST_SKILL) ?: "There is no skill with that name."
                     }
                     tool == null -> "The app showed this to the user. Nothing has been done yet."
                     use.details == null -> "Those details weren't valid JSON. Nothing was done.".also { looked = true }
@@ -330,7 +364,7 @@ class Phone(
             }
             // Only an emoji came, so ask once more for the words.
             val silent = reply.text.isEmpty() && jobs.isEmpty() && asked.isEmpty()
-            if (!looked && !silent) return Thought(reply, jobs.distinct(), reaction, asked, used.distinct())
+            if (!looked && !silent) return Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null)
             turns += Model.Turn("assistant", "", reply.raw)
             answers.forEach { (use, text) -> turns += Model.Turn("tool", "", json("role" to "tool", "tool_call_id" to use.id, "content" to text)) }
             tools = more
@@ -447,6 +481,7 @@ class Phone(
         const val ROUNDS = 6
         const val MOST_TOOLS = 16
         const val MOST_RESULT = 12_000
+        const val MOST_SKILL = 24_000
         const val ADDRESS = "model_address"
         const val MODEL = "model_name"
         const val NO_MODEL = "I can't chat yet: I have no AI model. "

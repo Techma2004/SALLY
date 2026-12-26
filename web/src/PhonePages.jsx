@@ -120,7 +120,7 @@ export function BackupPage({ ask, onError }) {
   const open = async () => {
     const yes = await ask({
       title: "Bring back a saved copy?",
-      text: "It replaces the chats, jobs and notes that are in Sally now. Jobs in the copy don't start by themselves.",
+      text: "It replaces the chats, jobs, notes and skills that are in Sally now. Jobs in the copy don't start by themselves.",
       action: "Choose the file",
     });
     // The page starts again, so every screen shows what came back.
@@ -128,7 +128,7 @@ export function BackupPage({ ask, onError }) {
   };
 
   return (
-    <Panel about="Your chats, jobs and notes in one file that you keep. Mika's access token stays out of it.">
+    <Panel about="Your chats, jobs, notes and skills in one file that you keep. Connections, keys and Mika's access token stay out of it.">
       {word && <p className="worked enter" role="status">{word}</p>}
       <div className="actions">
         <button className="primary" onClick={save} disabled={busy}>

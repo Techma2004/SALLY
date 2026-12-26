@@ -27,7 +27,7 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
         }
     }
 
-    /** Chats, jobs and notes. Mika's address and key stay out of it. */
+    /** Chats, jobs, notes and skills. Mika's address and key stay out of it. */
     fun save(app: String): JSONObject = json(
         "sally_copy" to 1,
         "data" to steps.size,
@@ -51,6 +51,8 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
         try {
             db.whole {
                 for (table in TABLES) {
+                    // An older copy doesn't know every table. What it leaves out stays.
+                    if (!tables.has(table)) continue
                     db.run("DELETE FROM $table")
                     val known = db.rows("PRAGMA table_info($table)").map { it.text("name")!! }
                     for (row in (tables.optJSONArray(table) ?: JSONArray()).objects()) {
@@ -76,7 +78,7 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
     }
 
     internal companion object {
-        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps")
+        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps", "skills", "plugins")
         private val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
 
         /** Only ever add to the end. */
@@ -119,15 +121,23 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             ALTER TABLE jobs ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE messages ADD COLUMN sally_reaction TEXT
             """,
-            // Connected services and their tools. A copy in a file leaves them out.
+            // Connected services and their tools, which a copy in a file leaves out, then skills and plugins.
             """
             CREATE TABLE servers (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, how TEXT NOT NULL,
-                active INTEGER NOT NULL, state TEXT NOT NULL, trouble TEXT, created_at TEXT NOT NULL
+                active INTEGER NOT NULL, state TEXT NOT NULL, trouble TEXT, plugin TEXT, created_at TEXT NOT NULL
             );
             CREATE TABLE tools (
                 server_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, about TEXT NOT NULL,
                 schema TEXT NOT NULL, reads INTEGER NOT NULL, active INTEGER NOT NULL
+            );
+            CREATE TABLE plugins (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL, source TEXT NOT NULL, pin TEXT NOT NULL,
+                licence TEXT NOT NULL, mark TEXT NOT NULL, left_out TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE skills (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL, text TEXT NOT NULL, files TEXT NOT NULL,
+                plugin TEXT, source TEXT, pin TEXT, licence TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL
             );
             ALTER TABLE jobs ADD COLUMN call TEXT;
             ALTER TABLE messages ADD COLUMN used TEXT

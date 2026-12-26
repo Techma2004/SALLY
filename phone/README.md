@@ -5,6 +5,12 @@ The same screens as on a PC, running on the phone itself. Jobs go to
 Sally uses an online model that you choose in Settings, with your own key. What
 Mika finds stays on the phone unless you agree to send it to that model.
 
+In Settings you can also connect services that speak
+[MCP](https://modelcontextprotocol.io) over the web, and add skills
+([SKILL.md](https://agentskills.io) folders) and plugins from a link. Sally may
+read with a tool by herself. A tool that changes something waits for your button,
+whatever the service, skill or plugin says. Programs in them don't run on a phone.
+
 | Folder | What it is |
 | --- | --- |
 | `core` | Sally's own rules, storage, and links to Mika and the model, as plain Kotlin. `android/gradlew -p core test` tests it on any computer. |

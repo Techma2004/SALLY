@@ -70,6 +70,12 @@ class Connections(private val db: Db, private val vault: Vault) {
         return one(id)
     }
 
+    fun has(address: String) = synchronized(this) { db.rows("SELECT 1 FROM servers WHERE address = ?", address) }.isNotEmpty()
+
+    /** Notes which plugin brought a connection, so it can go with it. */
+    fun belongs(id: String, plugin: String) = synchronized(this) { db.run("UPDATE servers SET plugin = ? WHERE id = ?", plugin, id) }
+    fun of(plugin: String) = synchronized(this) { db.rows("SELECT id FROM servers WHERE plugin = ?", plugin) }.map { it.text("id")!! }
+
     /** Asks for the list of tools again, and says how it went. */
     fun test(id: String): JSONObject {
         try {

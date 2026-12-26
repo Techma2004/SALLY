@@ -57,6 +57,14 @@ class Model(private val address: String, private val name: String, private val k
             "parameters":{"type":"object","properties":{"emoji":{"type":"string","description":"One emoji."}},
             "required":["emoji"]}}}""",
         ),
+        OPEN(
+            "open_skill", "skill",
+            """{"type":"function","function":{"name":"open_skill",
+            "description":"Read one of the user's skills before you do that kind of work.",
+            "parameters":{"type":"object","properties":{"skill":{"type":"string","description":"Its exact name."},
+            "file":{"type":"string","description":"One of its other files. Leave it out for the skill itself."}},
+            "required":["skill"]}}}""",
+        ),
         FIND(
             "look_for_tools", "need",
             """{"type":"function","function":{"name":"look_for_tools",

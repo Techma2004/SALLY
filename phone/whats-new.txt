@@ -1,4 +1,3 @@
-Chat with Sally, using an online model you choose in Settings.
-Mika's answers keep their lists and bold words, and you can delete them.
-Update Sally from Settings and keep your chats, jobs and notes.
-Save a copy of everything to a file, and bring it back.
+Connect services through MCP, and Sally can use their tools in a chat.
+Add skills and plugins from a link, a file or your own words.
+You see what's inside before you install, and risky steps still ask you.

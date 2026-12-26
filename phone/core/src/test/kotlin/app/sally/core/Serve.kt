@@ -6,12 +6,22 @@ import kotlin.concurrent.thread
 
 /** The phone's core behind a small web server, to try the screens without a phone: gradle serve */
 fun main() {
-    val phone = Phone(TestDb(), TestVault(), "0.1-try")
+    val things = StandInProject()
+    things.put(
+        "aaa", "LICENSE" to "MIT License", "skills/letters/SKILL.md" to "---\nname: letters\ndescription: When you write a letter\n---\n\nStart with **Dear**.",
+        "desk/.claude-plugin/plugin.json" to """{"name":"desk","description":"Desk work"}""",
+        "desk/.mcp.json" to """{"mcpServers":{"Desk book":{"url":"http://127.0.0.1:8770/mcp"}}}""",
+        "desk/skills/tidy/SKILL.md" to "---\nname: tidy\ndescription: When the desk is messy\n---\n\nBin it.", "desk/skills/tidy/run.sh" to "true",
+    )
+    // SALLY_GITHUB: another place that answers like GitHub, such as a copy of a real project.
+    val project = System.getenv("SALLY_GITHUB")?.let { Project(it, "$it/raw") } ?: things.project
+    val phone = Phone(TestDb(), TestVault(), "0.1-try", project = project)
     thread(isDaemon = true) {
         while (true) Thread.sleep((phone.round() ?: 200).coerceIn(50, 200))
     }
     // Two services to connect: an open one, and one that wants a sign-in.
     StandInMcp(port = 8768)
+    StandInMcp(port = 8770)
     StandInMcp(locked = true, port = 8769)
     HttpServer.create(InetSocketAddress("127.0.0.1", 5690), 0).apply {
         createContext("/") { call ->

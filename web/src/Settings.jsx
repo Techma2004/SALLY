@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, Brain, Cable, ChevronRight, CircleHelp, Download, FileDown, Gauge, Search, SlidersHorizontal,
+  ArrowLeft, BookOpen, Brain, Cable, ChevronRight, CircleHelp, Download, FileDown, Gauge, Search, SlidersHorizontal,
   Smartphone, Sparkles, Wrench,
 } from "lucide-react";
 import { api, post } from "./lib.js";
@@ -10,12 +10,14 @@ import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
 import { BackupPage, UpdatePage } from "./PhonePages.jsx";
+import { SkillsPage } from "./SkillsPage.jsx";
 import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
 
 const HELP = ["help", "Help", CircleHelp, "Examples, commands and tips"];
 const PHONE_PAGES = [
   ["model", "Sally's model", Sparkles, "What she chats with, and your key for it"],
   ["connections", "Connections", Cable, "Services and MCP servers that Sally can use"],
+  ["skills", "Skills and plugins", BookOpen, "Teach Sally how you want things done"],
   ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
   ["backup", "Backup", FileDown, "Save your chats and jobs to a file"],
   HELP,
@@ -406,6 +408,7 @@ export function SettingsSheet({
         )}
         {panel === "model" && <ModelPage model={model} onChange={onModel} ask={ask} />}
         {panel === "connections" && <ConnectionsPage model={model} ask={ask} onError={onError} />}
+        {panel === "skills" && <SkillsPage model={model} ask={ask} onError={onError} />}
         {panel === "updates" && <UpdatePage onError={onError} />}
         {panel === "backup" && <BackupPage ask={ask} onError={onError} />}
         {panel === "help" && PHONE && <PhoneHelp commands={commands} />}

@@ -71,7 +71,7 @@ window.sallyBack = () => {
 
 window.fetch = async (path, { method = "GET", body, signal } = {}) => {
   if (path === "/chat/stream") return talk(body, signal);
-  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : await ask(method, path, body);
+  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : path === "/skills/file" ? await pick("skill") : await ask(method, path, body);
   if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
   return new Response(text, { status });
 };

@@ -106,13 +106,14 @@ class MainActivity : Activity() {
 
     private var asked = 0
 
-    private fun pickFile(id: Int, save: Boolean) {
+    private fun pickFile(id: Int, action: String) {
+        val save = action == "save"
         asked = id
         val intent = Intent(if (save) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(if (save) "application/json" else "*/*")
         if (save) intent.putExtra(Intent.EXTRA_TITLE, "sally-${LocalDate.now()}.json")
-        runCatching { startActivityForResult(intent, if (save) SAVE else OPEN) }
+        runCatching { startActivityForResult(intent, if (save) SAVE else if (action == "skill") SKILL else OPEN) }
             .onFailure { answer(id, 400, """{"detail":"This phone has no app for choosing files."}""") }
     }
 
@@ -129,7 +130,7 @@ class MainActivity : Activity() {
                     answer(id, 200, "{}")
                 } else {
                     val text = contentResolver.openInputStream(file)!!.use { it.readUpTo(MAX_COPY) }
-                    val done = app.phone.bringBack(text)
+                    val done = if (request == SKILL) app.phone.addSkill(text) else app.phone.bringBack(text)
                     answer(id, done.status, done.body.toString())
                     app.wake()
                 }
@@ -257,9 +258,9 @@ class MainActivity : Activity() {
             runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) } }
         }
 
-        /** "save" or "open": you choose the file, in Android's own file screen. */
+        /** "save", "open" or "skill": you choose the file, in Android's own file screen. */
         @JavascriptInterface
-        fun file(id: Int, action: String) = runOnUiThread { pickFile(id, action == "save") }
+        fun file(id: Int, action: String) = runOnUiThread { pickFile(id, action) }
 
         @JavascriptInterface
         fun look(colour: String, dark: Boolean) {
@@ -329,6 +330,7 @@ class MainActivity : Activity() {
         const val HOME = "https://sally.invalid"
         const val SAVE = 2
         const val OPEN = 3
+        const val SKILL = 8
         const val MAX_COPY = 50_000_000
     }
 }

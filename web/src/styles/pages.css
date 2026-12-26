@@ -149,3 +149,9 @@
 .guide .secondary { margin: 8px 0 4px; }
 .server-name { margin: 22px 0 0; font-size: 17px; font-weight: 600; }
 .quiet + .server-name { margin-top: 8px; }
+
+.fact { display: grid; gap: 2px; margin-top: 14px; }
+.fact strong { font-weight: 500; }
+.fact span { color: var(--muted); overflow-wrap: anywhere; }
+.inside { margin-top: 8px; border-bottom: 1px solid var(--line); }
+.inside summary { padding: 12px 0; font-weight: 500; cursor: pointer; }

@@ -308,3 +308,16 @@ export function Loading({ rows = 3 }) {
     </div>
   );
 }
+
+/** A row with a name, a line about it, and a switch. */
+export function Switch({ label, about, on, onChange }) {
+  return (
+    <label className="setting-row toggle">
+      <span>
+        <strong>{label}</strong>
+        {about && <small>{about}</small>}
+      </span>
+      <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked)} />
+    </label>
+  );
+}

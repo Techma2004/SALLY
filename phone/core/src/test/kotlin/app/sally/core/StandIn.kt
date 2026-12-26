@@ -318,3 +318,26 @@ class StandInMcp(private val old: Boolean = false, private val locked: Boolean =
         }
     }
 }
+
+/** Answers like GitHub for one made-up project, "me/things". */
+class StandInProject : AutoCloseable {
+    private val pages = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val site = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
+        createContext("/") { call ->
+            val page = pages[call.requestURI.path]?.toByteArray()
+            call.sendResponseHeaders(if (page == null) 404 else 200, page?.size?.toLong() ?: -1)
+            call.responseBody.use { if (page != null) it.write(page) }
+        }
+        start()
+    }
+    val project = "http://127.0.0.1:${site.address.port}".let { Project(it, "$it/raw") }
+
+    /** Makes this the project's newest version. */
+    fun put(sha: String, vararg files: Pair<String, String>) {
+        for (branch in listOf("main", "HEAD")) pages["/repos/me/things/commits/$branch"] = json("sha" to sha).toString()
+        pages["/repos/me/things/git/trees/$sha"] = json("tree" to list(files.map { json("type" to "blob", "path" to it.first) })).toString()
+        for ((path, text) in files) pages["/raw/me/things/$sha/$path"] = text
+    }
+
+    override fun close() = site.stop(0)
+}

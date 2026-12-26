@@ -4,7 +4,7 @@ import { useContext, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, KeyRound, LogIn, Plus } from "lucide-react";
 import { api, post } from "./lib.js";
 import { PHONE } from "./phone.js";
-import { Loading, Panel, Shell } from "./ui.jsx";
+import { Loading, Panel, Shell, Switch } from "./ui.jsx";
 
 // A short start, with the address each maker gives in its own documentation.
 const KNOWN = [
@@ -26,18 +26,6 @@ const stateOf = (server) => {
   if (server.state === "ready") return `${server.tools.filter((tool) => tool.on).length} tools on`;
   return "Not working";
 };
-
-function Switch({ label, about, on, onChange }) {
-  return (
-    <label className="setting-row toggle">
-      <span>
-        <strong>{label}</strong>
-        {about && <small>{about}</small>}
-      </span>
-      <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked)} />
-    </label>
-  );
-}
 
 function Server({ server, busy, word, onBack, change, signIn, test, remove }) {
   return (
@@ -284,7 +272,8 @@ export function ConnectionsPage({ model, ask, onError }) {
 
       <p className="muted foot">
         What a tool reads goes to your model{model?.connected ? ` at ${model.host}` : ""}, so it can answer
-        you. Some services only let in apps they&rsquo;ve approved: Sally tells you when that happens.
+        you. Some services only let in apps they&rsquo;ve approved: Sally tells you when that happens. What you
+        connected inside Mika stays there: ask Sally for a Mika job to use it.
       </p>
     </Panel>
   );
