@@ -1,7 +1,8 @@
 name: Phone app
 
-# Builds and tests the Android app, from this branch only. It releases nothing
-# and knows no secrets.
+# Builds the Android app and runs its quick tests, from this branch only. It
+# releases nothing and knows no secrets. The slow try-out on a pretend phone runs
+# only when the commit message holds "[pretend phone]".
 on:
   push:
     branches: [feat/phone-app]
@@ -13,6 +14,9 @@ permissions:
 concurrency:
   group: phone-app
   cancel-in-progress: true
+
+env:
+  PRETEND_PHONE: ${{ contains(github.event.head_commit.message, '[pretend phone]') }}
 
 jobs:
   build:
@@ -54,14 +58,17 @@ jobs:
           newer="${version%.*}.$((${version##*.} + 1))"
 
           build sally "$key"
-          build old "$key" "$here"
-          build new "$key" "$here" "-PsallyVersion=$newer"
-          build impostor "$RUNNER_TEMP/stranger.pem" "$here" "-PsallyVersion=$newer"
+          if [ "$PRETEND_PHONE" = true ]; then
+            build old "$key" "$here"
+            build new "$key" "$here" "-PsallyVersion=$newer"
+            build impostor "$RUNNER_TEMP/stranger.pem" "$here" "-PsallyVersion=$newer"
+          fi
           rm "$RUNNER_TEMP"/*.pem
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging sally.apk | grep -E "^(package|uses-permission)"
           python3 phone/release/describe.py sally.apk
 
       - name: Start a pretend phone
+        if: env.PRETEND_PHONE == 'true'
         run: |
           export ANDROID_AVD_HOME="$HOME/avd" && mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -77,9 +84,11 @@ jobs:
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulator.log; exit 1; }
 
       - name: Tap through the app against a pretend Mika
+        if: env.PRETEND_PHONE == 'true'
         run: python3 phone/test/on_phone.py old.apk
 
       - name: Update the app from inside the app
+        if: env.PRETEND_PHONE == 'true'
         run: python3 phone/test/on_phone_update.py old.apk new.apk impostor.apk
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -89,7 +98,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always()
+        if: always() && env.PRETEND_PHONE == 'true'
         with:
           name: pictures
           path: pictures

@@ -14,7 +14,9 @@ Mika finds stays on the phone unless you agree to send it to that model.
 | `MIKA.md` | How to get Mika and connect it. |
 | `release` | How a version is signed and put where phones find it. |
 
-GitHub builds and tests the app on every push to `feat/phone-app`. Those builds
+GitHub builds the app and runs the quick tests on every push to
+`feat/phone-app`. The slow try-out on a pretend phone runs only when the commit
+message holds `[pretend phone]`. Those builds
 sign themselves with a key that is then thrown away, so they can't be installed
 over each other. Real versions come from `phone-release.yml`; see
 [release/README.md](release/README.md).
