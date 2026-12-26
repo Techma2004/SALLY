@@ -303,7 +303,12 @@ The current web workspace includes:
 - live system/runtime information
 - response route and elapsed-time metadata
 
-On a phone the screens are tabs at the bottom. From 900 px they move to a side list, and a job or a note opens beside its list. From 1120 px a job also opens beside the chat. The look can be light, dark or the same as the device, under **More**.
+On a phone the screens are tabs on a floating bar, and your channels and chats are in a drawer: pull the page to the right, or tap the menu button. From 900 px they stay at the side, and a job or a note opens beside its list. From 1120 px a job also opens beside the chat.
+
+- **Channels** keep the chats, jobs and unsent draft of one subject together. Everything from before channels is in **Main**. Deleting a channel moves its chats and jobs there.
+- **Messages:** press and hold one (or use its "…" button) to react, reply, copy, share or see its sources. A reply shows the message it answers, and SALLY reads that message last. **Try again** replaces the newest answer once a new one is saved.
+- **The chat menu** pins, shares, renames, searches, moves or deletes a chat.
+- **Settings** has the look (light, dark, blue-green, or the same as the device) and the motion (full, off, or as the device asks).
 
 The interface uses the Barlow typeface (SIL Open Font License 1.1), which is bundled so that it also works offline.
 
@@ -338,6 +343,13 @@ FastAPI also exposes the underlying API. Useful endpoints include:
 POST /chat
 GET  /conversations
 GET  /conversations/{conversation_id}
+PATCH /conversations/{conversation_id}
+PATCH /messages/{message_id}
+GET  /channels
+POST /channels
+PATCH /channels/{channel_id}
+DELETE /channels/{channel_id}
+PUT  /channels/{channel_id}/draft
 GET  /tools
 POST /tasks
 GET  /tasks

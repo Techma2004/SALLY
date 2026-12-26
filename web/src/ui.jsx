@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, Menu as MenuIcon, X } from "lucide-react";
+import { useDrag } from "./motion.js";
 
 // Sally's own emblem, redrawn from logo.png so it stays sharp at any size.
 const EMBLEM =
@@ -19,10 +20,12 @@ export function Mark({ size = 30 }) {
 
 /**
  * A panel over the page. The browser's own <dialog> keeps the keyboard inside,
- * closes on Escape and gives focus back.
+ * closes on Escape (and on a phone's Back) and gives focus back. Pull its top
+ * down to close it.
  */
-export function Sheet({ open, onClose, title, kind = "", hideTitle, children }) {
+export function Sheet({ open, onClose, title, kind = "", head, done, children }) {
   const ref = useRef(null);
+  const headRef = useRef(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -33,20 +36,40 @@ export function Sheet({ open, onClose, title, kind = "", hideTitle, children }) 
     if (!open && el.open) el.close();
   }, [open]);
 
+  useDrag(headRef, {
+    axis: "y",
+    start: (distance) => distance > 0,
+    move: (distance) => {
+      ref.current.style.transition = "none";
+      ref.current.style.transform = `translateY(${Math.max(0, distance)}px)`;
+    },
+    end: (distance, speed) => {
+      ref.current.style.transition = "";
+      ref.current.style.transform = "";
+      if (distance > 110 || speed > 0.6) onClose();
+    },
+  });
+
   return (
     <dialog
       ref={ref}
       className={`sheet ${kind}`}
       aria-label={title}
-      onClose={onClose}
+      onClose={(event) => event.target === ref.current && onClose()}
       onClick={(event) => event.target === ref.current && onClose()}
     >
       <div className="sheet-body">
-        <header className={hideTitle ? "sheet-head bare" : "sheet-head"}>
-          {!hideTitle && <h2>{title}</h2>}
-          <button className="icon" onClick={onClose} aria-label="Close">
-            <X size={20} />
-          </button>
+        <header className="sheet-head" ref={headRef}>
+          {head || <h2>{title}</h2>}
+          {done ? (
+            <button className="done" onClick={onClose}>
+              {done}
+            </button>
+          ) : (
+            <button className="icon" onClick={onClose} aria-label="Close">
+              <X size={20} />
+            </button>
+          )}
         </header>
         {children}
       </div>
@@ -54,59 +77,190 @@ export function Sheet({ open, onClose, title, kind = "", hideTitle, children }) 
   );
 }
 
-/** ask({title, text, action}) answers true or false. */
-export function useConfirm() {
+/** A small menu that grows out of the button that opened it. */
+export function Menu({ at, onClose, title, items }) {
+  const ref = useRef(null);
+  const [shown, setShown] = useState({ at: null, items: [] });
+  const current = at ? { at, items, title } : shown;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (at) {
+      setShown({ at, items, title });
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [at, title]);
+
+  const place = {};
+  if (current.at) {
+    const { left, right, top, bottom } = current.at;
+    const width = window.innerWidth;
+    if ((left + right) / 2 > width / 2) place.right = Math.max(12, width - right);
+    else place.left = Math.max(12, left);
+    // Low on the screen it opens upwards.
+    if (bottom > window.innerHeight * 0.6) place.bottom = window.innerHeight - top + 8;
+    else place.top = bottom + 8;
+    place.transformOrigin = `${place.right != null ? "100%" : "0"} ${place.top != null ? "0" : "100%"}`;
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="menu"
+      style={place}
+      aria-label={current.title}
+      onClose={onClose}
+      onClick={(event) => event.target === ref.current && onClose()}
+    >
+      <ul className="menu-list">
+        {current.title && <li className="menu-title">{current.title}</li>}
+        {current.items.filter(Boolean).map(({ label, Icon, run, danger, on }) => (
+          <li key={label}>
+            <button
+              className={danger ? "danger" : ""}
+              aria-pressed={on}
+              onClick={() => {
+                onClose();
+                run();
+              }}
+            >
+              {Icon && <Icon size={19} aria-hidden="true" />}
+              <span>{label}</span>
+              {on && <Check size={18} aria-hidden="true" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </dialog>
+  );
+}
+
+/**
+ * ask({title, text, action}) answers true or false. With `value` it asks for
+ * a name instead, and answers the name, or null.
+ */
+export function useAsk() {
   const [question, setQuestion] = useState(null);
   const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
 
+  const named = question?.value != null;
   const ask = (next) =>
     new Promise((resolve) => {
       setQuestion({ ...next, resolve });
+      setValue(next.value ?? "");
       setOpen(true);
     });
-  const settle = (answer) => {
+  const settle = (yes) => {
     setOpen(false);
-    question?.resolve(answer);
+    question?.resolve(named ? (yes && value.trim()) || null : yes);
   };
 
   const dialog = (
     <Sheet open={open} onClose={() => settle(false)} title={question?.title || ""} kind="ask">
-      <p className="muted">{question?.text}</p>
-      <div className="actions">
-        <button className="primary danger" onClick={() => settle(true)}>
-          {question?.action}
-        </button>
-        <button className="secondary" onClick={() => settle(false)}>
-          {question?.keep || "Keep it"}
-        </button>
-      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          settle(true);
+        }}
+      >
+        {question?.text && <p className="muted">{question.text}</p>}
+        {named && (
+          <label className="field">
+            Name
+            <input
+              data-first
+              value={value}
+              maxLength={question.max || 80}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </label>
+        )}
+        <div className="actions">
+          <button className={named ? "primary" : "primary danger"} disabled={named && !value.trim()}>
+            {question?.action}
+          </button>
+          <button type="button" className="secondary" onClick={() => settle(false)}>
+            {question?.keep || (named ? "Cancel" : "Keep it")}
+          </button>
+        </div>
+      </form>
     </Sheet>
   );
 
   return [ask, dialog];
 }
 
-/** One screen: a title, an optional action, and what is on it. */
+/** Things every screen can reach: the drawer, and a word at the bottom. */
+export const Shell = createContext({ openDrawer: () => {}, say: () => {} });
+
+/** The row that floats over the top of every screen. */
+export function Top({ title, sub, alert, onTitle, label, plain, children }) {
+  const { openDrawer } = useContext(Shell);
+  const Tag = onTitle ? "button" : "div";
+  const Title = plain ? "h2" : "h1";
+
+  return (
+    <header className="top">
+      <button className="round narrow" onClick={openDrawer} aria-label="Open your channels and chats">
+        <MenuIcon size={21} />
+      </button>
+      {title && (
+        <Tag className="top-title" onClick={onTitle} aria-label={label}>
+          <Title>{title}</Title>
+          {sub && <small className={alert ? "alert" : ""}>{sub}</small>}
+        </Tag>
+      )}
+      {children && <div className="top-actions">{children}</div>}
+    </header>
+  );
+}
+
+/** One screen with one column. */
 export function Page({ title, about, action, children }) {
   return (
     <main className="page">
-      <div className="page-in enter">
-        <PageHead title={title} about={about} action={action} />
+      <Top title={title}>{action}</Top>
+      <div className="page-in">
+        {about && <p className="muted">{about}</p>}
         {children}
       </div>
     </main>
   );
 }
 
-export function PageHead({ title, about, action }) {
+/** A short word that shows over everything, sheets too, and leaves by itself. */
+export function Toast({ word }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!word || !el.showPopover) return undefined;
+    if (el.matches(":popover-open")) el.hidePopover();
+    el.showPopover();
+    const timer = window.setTimeout(() => el.isConnected && el.hidePopover(), 2200);
+    return () => window.clearTimeout(timer);
+  }, [word]);
+
   return (
-    <header className="page-head">
-      <div>
-        <h1>{title}</h1>
-        {about && <p className="muted">{about}</p>}
-      </div>
-      {action}
-    </header>
+    <div className="toast" popover="manual" role="status" ref={ref}>
+      {word?.text}
+    </div>
+  );
+}
+
+/** What a settings page shows inside the sheet. */
+export function Panel({ about, action, children }) {
+  return (
+    <div className="panel">
+      {(about || action) && (
+        <div className="panel-about">
+          {about && <p className="muted">{about}</p>}
+          {action}
+        </div>
+      )}
+      {children}
+    </div>
   );
 }
 

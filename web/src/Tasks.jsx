@@ -1,22 +1,33 @@
 import { useEffect, useState } from "react";
 import {
-  Check, CircleHelp, Clock, Hand, MessageSquare, Plus, RotateCcw, Square, X,
+  ArrowUp, ChevronDown, Hand, ListFilter, ListPlus, MessageSquare, RotateCcw, Search, Square,
 } from "lucide-react";
 import { clock, isFresh, post, took, when } from "./lib.js";
-import { BackButton, Empty, Loading, PageHead, Sheet, Split } from "./ui.jsx";
+import { BackButton, Empty, Loading, Menu, Sheet, Split, Top } from "./ui.jsx";
 import { WORKERS } from "./workers.js";
 
 const STATES = {
-  asking: ["Needs you", Hand],
-  queued: ["Waiting its turn", Clock],
-  running: ["Working"],
-  stopping: ["Stopping"],
-  done: ["Done", Check],
-  failed: ["Didn't finish", X],
-  stopped: ["Stopped", Square],
-  unknown: ["Not sure", CircleHelp],
+  asking: "Needs you",
+  queued: "Waiting its turn",
+  running: "Working",
+  stopping: "Stopping",
+  done: "Done",
+  failed: "Didn't finish",
+  stopped: "Stopped",
+  unknown: "Not sure",
 };
 
+// What stands in the middle of the ring once a job has ended or asks.
+const SIGNS = {
+  asking: "M12 8.2v4.6M12 15.7v.1",
+  done: "M8.6 12.3l2.3 2.3 4.6-5",
+  failed: "M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8",
+  stopped: "M10 10h4v4h-4z",
+  unknown: "M12 8.2v4.6M12 15.7v.1",
+};
+
+const RING = 2 * Math.PI * 9.5;
+const FOLDED_KEY = "sally-folded";
 const ACTIVE = new Set(["asking", "queued", "running", "stopping"]);
 const MAX_JOBS = 5;
 const MAX_CHARS = 500;
@@ -43,18 +54,51 @@ export function useTasks(userId) {
   return tasks;
 }
 
-function State({ state }) {
-  const [label, Icon] = STATES[state] || STATES.unknown;
+/** How much of a job is done, from 0 to 1. Without a total it only gets closer. */
+function part({ state, steps, total }) {
+  if (state === "done") return 1;
+  return total ? Math.min(1, steps.length / total) : 1 - 1 / (1 + steps.length * 0.35);
+}
+
+/** A ring that fills as steps finish. */
+function Ring({ task, size = 26 }) {
+  return (
+    <svg className="ring" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="ring-all" cx="12" cy="12" r="9.5" />
+      <circle
+        className="ring-done"
+        cx="12"
+        cy="12"
+        r="9.5"
+        transform="rotate(-90 12 12)"
+        style={{ strokeDasharray: RING, strokeDashoffset: RING * (1 - part(task)) }}
+      />
+      {SIGNS[task.state] ? (
+        <path className="ring-sign" key={task.state} d={SIGNS[task.state]} />
+      ) : (
+        <circle className="ring-dot" cx="12" cy="12" r="2.6" />
+      )}
+    </svg>
+  );
+}
+
+function State({ task }) {
+  const { state, steps, total } = task;
+  const count = steps.length;
+  const counted = count === 1 ? "1 step" : `${count} steps`;
+  const far = !["running", "stopping", "asking"].includes(state)
+    ? ""
+    : total
+      ? `${count} of ${total} steps`
+      : count
+        ? counted
+        : "";
 
   // The key makes the new state settle in when it changes.
   return (
     <span className="state" key={state}>
-      {Icon ? (
-        <Icon size={15} aria-hidden="true" />
-      ) : (
-        <span className="spin" aria-hidden="true" />
-      )}
-      {label}
+      {STATES[state] || STATES.unknown}
+      {far && <small>{far}</small>}
     </span>
   );
 }
@@ -111,31 +155,38 @@ export function TaskCard({ task, onOpen, onStop, onDecide, current }) {
       data-worker={task.worker}
       aria-live="off"
     >
-      <div className="job-top">
-        <State state={task.state} />
-        <small>{task.worker_label}</small>
+      <Ring task={task} />
+      <div className="job-main">
+        <button
+          className="job-open"
+          onClick={() => onOpen(task)}
+          aria-current={current ? "true" : undefined}
+        >
+          {task.goal}
+        </button>
+        <p className="job-state">
+          <State task={task} />
+          <small>{task.worker_label}</small>
+        </p>
+        <Route task={task} />
+        <div className="job-foot">
+          <p>{latest(task)}</p>
+          {(task.state === "queued" || task.state === "running") && (
+            <button
+              className="secondary small"
+              onClick={() => onStop(task)}
+              aria-label={`Stop: ${task.goal}`}
+            >
+              Stop
+            </button>
+          )}
+        </div>
       </div>
-      <button
-        className="job-open"
-        onClick={() => onOpen(task)}
-        aria-current={current ? "true" : undefined}
-      >
-        {task.goal}
-      </button>
-      <Route task={task} />
-      <div className="job-foot">
-        <p>{latest(task)}</p>
-        {(task.state === "queued" || task.state === "running") && (
-          <button
-            className="secondary small"
-            onClick={() => onStop(task)}
-            aria-label={`Stop: ${task.goal}`}
-          >
-            Stop
-          </button>
-        )}
-      </div>
-      {task.state === "asking" && <PermissionCard task={task} onDecide={onDecide} />}
+      {task.state === "asking" && (
+        <div className="branch">
+          <PermissionCard task={task} onDecide={onDecide} />
+        </div>
+      )}
     </article>
   );
 }
@@ -149,11 +200,10 @@ function EndedRow({ task, onOpen, current }) {
       onClick={() => onOpen(task)}
       aria-current={current ? "true" : undefined}
     >
-      <span>{task.goal}</span>
-      <small>
-        <State state={task.state} />
-        <time dateTime={task.updated_at}>{when(task.updated_at)}</time>
-      </small>
+      <Ring task={task} size={24} />
+      <span className="ended-goal">{task.goal}</span>
+      <time dateTime={task.updated_at}>{when(task.updated_at)}</time>
+      <State task={task} />
     </button>
   );
 }
@@ -178,7 +228,9 @@ export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgai
       data-worker={task.worker}
     >
       <BackButton onClick={onClose}>{closeLabel}</BackButton>
-      <State state={task.state} />
+      <p className="detail-state">
+        <Ring task={task} size={30} /> <State task={task} />
+      </p>
       <h1>{task.goal}</h1>
 
       <dl className="job-facts">
@@ -252,45 +304,193 @@ export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgai
   );
 }
 
-export function TasksPage({ tasks, item, onNew, onOpen, onClose, ...handlers }) {
+const FILTERS = [
+  ["all", "All tasks", () => true],
+  ["asking", "Needs you", (task) => task.state === "asking"],
+  ["active", "Under way", (task) => isActive(task) && task.state !== "asking"],
+  ["ended", "Ended", (task) => !isActive(task)],
+];
+
+/** A group that folds away when you tap its name. */
+function Group({ id, title, count, folded, onFold, children }) {
+  return (
+    <section className={folded ? "group folded" : "group"}>
+      <h2>
+        <button onClick={() => onFold(id)} aria-expanded={!folded}>
+          {title} <small>{count}</small>
+          <ChevronDown size={18} aria-hidden="true" />
+        </button>
+      </h2>
+      <div className="fold" inert={folded ? "" : undefined}>
+        <div>{children}</div>
+      </div>
+    </section>
+  );
+}
+
+function QuickAdd({ place, onAdd }) {
+  const [goal, setGoal] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const add = async (event) => {
+    event.preventDefault();
+    if (busy || !goal.trim()) return;
+    setBusy(true);
+    if (await onAdd(goal.trim())) setGoal("");
+    setBusy(false);
+  };
+
+  return (
+    <form className="quick" onSubmit={add}>
+      <input
+        value={goal}
+        maxLength={MAX_CHARS}
+        onChange={(event) => setGoal(event.target.value)}
+        placeholder={`Add a task to ${place}`}
+        aria-label={`Add a task to ${place}`}
+        enterKeyHint="send"
+      />
+      <button className="send" disabled={busy || !goal.trim()} aria-label="Start this task">
+        <ArrowUp size={20} />
+      </button>
+    </form>
+  );
+}
+
+export function TasksPage({
+  tasks, item, channels, channel, onNew, onAdd, onOpen, onClose, ...handlers
+}) {
+  const [shown, setShown] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState(null);
+  const [folded, setFolded] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(FOLDED_KEY)) || [];
+    } catch {
+      return [];
+    }
+  });
+
   const all = tasks || [];
-  const groups = [
-    ["Needs you", all.filter((task) => task.state === "asking")],
-    ["Under way", all.filter((task) => isActive(task) && task.state !== "asking")],
-  ];
-  const ended = all.filter((task) => !isActive(task));
+  const picked = channels.find((one) => one.id === shown);
+  // With every channel showing, a new task goes where the chat is.
+  const target = picked || channels.find((one) => one.id === channel) || channels[0];
+  const [, filterName, wanted] = FILTERS.find(([key]) => key === filter);
+  const search = query.trim().toLowerCase();
+  const found = all.filter(
+    (task) =>
+      (!picked || (task.channel || "main") === picked.id) &&
+      wanted(task) &&
+      (!search || task.goal.toLowerCase().includes(search))
+  );
+  const groups = FILTERS.slice(1)
+    .map(([id, title, belongs]) => [id, title, found.filter(belongs)])
+    .filter(([, , items]) => items.length);
+
+  const fold = (id) => {
+    const next = folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id];
+    setFolded(next);
+    localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+  };
+  const at = (event) => event.currentTarget.getBoundingClientRect();
+  const pickChannel = (event) =>
+    setMenu({
+      at: at(event),
+      title: "Show tasks from",
+      items: [{ id: "", name: "All channels" }, ...channels].map((one) => ({
+        label: one.name,
+        on: one.id === shown,
+        run: () => setShown(one.id),
+      })),
+    });
+  const pickFilter = (event) =>
+    setMenu({
+      at: at(event),
+      title: "Show",
+      items: FILTERS.map(([key, label]) => ({
+        label,
+        on: key === filter,
+        run: () => setFilter(key),
+      })),
+    });
 
   const list = (
-    <div className="page-in enter">
-      <PageHead
+    <>
+      <Top
         title="Tasks"
-        action={
-          <button className="primary" onClick={onNew}>
-            <Plus size={17} aria-hidden="true" /> New task
-          </button>
+        sub={
+          <>
+            {picked?.name || "All channels"} <ChevronDown size={14} aria-hidden="true" />
+          </>
         }
-      />
+        onTitle={pickChannel}
+        label={`Tasks from ${picked?.name || "all channels"}. Change channel`}
+      >
+        <button className="icon" onClick={onNew} aria-label="New task" title="New task">
+          <ListPlus size={21} />
+        </button>
+      </Top>
+      <div className="page-in">
+        <div className="finder">
+          <label className="search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search tasks"
+              aria-label="Search tasks"
+            />
+          </label>
+          <button
+            className={filter === "all" ? "icon filter" : "icon filter on"}
+            onClick={pickFilter}
+            aria-label={`Filter: ${filterName}`}
+            title={`Filter: ${filterName}`}
+          >
+            <ListFilter size={20} />
+          </button>
+        </div>
 
-      {!tasks && <Loading />}
-      {tasks && all.length === 0 && (
-        <Empty
-          title="No jobs yet"
-          action={
-            <button className="secondary" onClick={onNew}>
-              Start the first one
-            </button>
-          }
-        >
-          A job carries on by itself while you chat or close this page.
-        </Empty>
-      )}
+        {!tasks && <Loading />}
+        {tasks && all.length === 0 && (
+          <Empty title="No jobs yet">
+            A job carries on by itself while you chat or close this page. Write the first one
+            below.
+          </Empty>
+        )}
+        {all.length > 0 && found.length === 0 && (
+          <Empty
+            title="No task matches"
+            action={
+              <button
+                className="secondary"
+                onClick={() => {
+                  setShown("");
+                  setFilter("all");
+                  setQuery("");
+                }}
+              >
+                Show all tasks
+              </button>
+            }
+          />
+        )}
 
-      {groups.map(
-        ([title, items]) =>
-          items.length > 0 && (
-            <section className="group" key={title}>
-              <h2>{title}</h2>
-              {items.map((task) => (
+        {groups.map(([id, title, items]) => (
+          <Group
+            key={id}
+            id={id}
+            title={title}
+            count={items.length}
+            folded={folded.includes(id) && !search}
+            onFold={fold}
+          >
+            {items.map((task) =>
+              id === "ended" ? (
+                <EndedRow key={task.id} task={task} onOpen={onOpen} current={task.id === item} />
+              ) : (
                 <TaskCard
                   key={task.id}
                   task={task}
@@ -298,27 +498,14 @@ export function TasksPage({ tasks, item, onNew, onOpen, onClose, ...handlers }) 
                   current={task.id === item}
                   {...handlers}
                 />
-              ))}
-            </section>
-          )
-      )}
-
-      {ended.length > 0 && (
-        <section className="group">
-          <h2>Ended</h2>
-          <div className="ended-list">
-            {ended.map((task) => (
-              <EndedRow
-                key={task.id}
-                task={task}
-                onOpen={onOpen}
-                current={task.id === item}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
+              )
+            )}
+          </Group>
+        ))}
+      </div>
+      <QuickAdd place={target.name} onAdd={(goal) => onAdd(goal, target.id)} />
+      <Menu {...(menu || { at: null, items: [] })} onClose={() => setMenu(null)} />
+    </>
   );
 
   return (
@@ -345,7 +532,7 @@ export function TasksPage({ tasks, item, onNew, onOpen, onClose, ...handlers }) 
 }
 
 /** Start jobs without the chat: one per line, and who should do them. */
-export function NewTaskSheet({ open, onClose, userId, onStarted }) {
+export function NewTaskSheet({ open, onClose, userId, channel, onStarted }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -363,7 +550,11 @@ export function NewTaskSheet({ open, onClose, userId, onStarted }) {
     let first = null;
     try {
       for (const goal of goals) {
-        const task = await post("/tasks", { goal: goal.slice(0, MAX_CHARS), user_id: userId });
+        const task = await post("/tasks", {
+          goal: goal.slice(0, MAX_CHARS),
+          user_id: userId,
+          channel: channel.id,
+        });
         first ||= task;
         left = left.slice(1);
       }
@@ -408,6 +599,8 @@ export function NewTaskSheet({ open, onClose, userId, onStarted }) {
             </label>
           ))}
         </fieldset>
+
+        <p className="muted foot">It goes to the {channel.name} channel.</p>
 
         {(error || tooMany) && (
           <p className="problem" role="alert">

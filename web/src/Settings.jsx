@@ -1,6 +1,24 @@
 import { useEffect, useState } from "react";
+import {
+  ArrowLeft, Brain, ChevronRight, CircleHelp, Gauge, Search, SlidersHorizontal, Wrench,
+} from "lucide-react";
 import { api, post } from "./lib.js";
-import { Loading, Page } from "./ui.jsx";
+import { LOOKS } from "./look.js";
+import { HelpPage, MemoryPage, SystemPage, ToolsPage } from "./Pages.jsx";
+import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
+
+const PAGES = [
+  ["memory", "Memory", Brain, "What Sally remembers about you"],
+  ["tools", "Tools", Wrench, "What she can do exactly"],
+  ["system", "System", Gauge, "Model, processor, RAM and disk"],
+  ["help", "Help", CircleHelp, "Examples, commands and tips"],
+];
+
+const MOTIONS = [
+  ["auto", "Follow the device", "Still when your phone saves battery or asks for less motion"],
+  ["full", "Full", "Always move"],
+  ["off", "Off", "Never move"],
+];
 
 function SettingField({ field, models, value, onChange }) {
   const id = `setting-${field.key}`;
@@ -90,7 +108,8 @@ function SettingField({ field, models, value, onChange }) {
   );
 }
 
-export function SettingsPage({ ask, onError }) {
+/** Reads the settings when the sheet first opens, and keeps your changes. */
+function useSettings({ open, ask, onError }) {
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState({});
   const [note, setNote] = useState("");
@@ -98,10 +117,11 @@ export function SettingsPage({ ask, onError }) {
   const [restarting, setRestarting] = useState(false);
 
   useEffect(() => {
+    if (!open || data) return;
     api("/settings")
       .then(setData)
       .catch((err) => onError(err.message));
-  }, []);
+  }, [open]);
 
   const changes = Object.keys(draft).length;
 
@@ -154,62 +174,230 @@ export function SettingsPage({ ask, onError }) {
     }, 1500);
   };
 
+  return { data, draft, setDraft, note, saving, restarting, changes, save, restart };
+}
+
+function Row({ Icon, title, hint, onClick }) {
   return (
-    <Page
-      title="Settings"
-      about="Kept in the .env file on your PC. Changes work after a restart."
-    >
-      {!data && <Loading rows={6} />}
-      {data && (
+    <li>
+      <button className="line" onClick={onClick}>
+        {Icon && <Icon size={20} aria-hidden="true" />}
+        <span>
+          <strong>{title}</strong>
+          {hint && <small>{hint}</small>}
+        </span>
+        <ChevronRight size={18} aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+/**
+ * Settings, and the pages you need less often, in one sheet. `panel` is "" for
+ * the list, a page's name, or "group:" and the name of a settings group.
+ */
+export function SettingsSheet({
+  open, panel, setPanel, onClose, look, setLook, motion, setMotion, notice, ask, onError,
+  stats, health, online, onRefresh, onTry, busy, commands,
+}) {
+  const settings = useSettings({ open, ask, onError });
+  const { data, draft, setDraft, note, saving, restarting, changes } = settings;
+  const [query, setQuery] = useState("");
+  const [deep, setDeep] = useState(false);
+
+  const groups = data?.groups || [];
+  const group = panel.startsWith("group:")
+    ? groups.find((one) => one.name === panel.slice(6))
+    : null;
+  const page = PAGES.find(([key]) => key === panel);
+  const title = group?.name || page?.[1] || "Settings";
+
+  const show = (next) => {
+    setDeep(true);
+    setPanel(next);
+  };
+
+  const search = query.trim().toLowerCase();
+  const has = (...texts) => texts.join(" ").toLowerCase().includes(search);
+  const results = search
+    ? [
+        ...PAGES.filter(([, name, , hint]) => has(name, hint)).map(([key, name, Icon, hint]) => ({
+          key, Icon, title: name, hint, to: key,
+        })),
+        ...groups.flatMap((one) =>
+          one.fields
+            .filter((field) => has(field.label, field.help || "", one.name))
+            .map((field) => ({
+              key: field.key, Icon: SlidersHorizontal, title: field.label, hint: one.name,
+              to: `group:${one.name}`,
+            }))
+        ),
+      ]
+    : [];
+
+  const home = (
+    <div className="panel">
+      <label className="search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search settings"
+          aria-label="Search settings"
+        />
+      </label>
+
+      {search ? (
         <>
-          {(data.restart_required || note) && (
-            <div className="banner enter" role="status">
-              <span>{note || "Some saved settings are waiting for a restart."}</span>
-              {data.restart_required && (
-                <button className="primary" onClick={restart} disabled={restarting}>
-                  {restarting ? "Restarting…" : "Restart now"}
-                </button>
-              )}
-            </div>
-          )}
+          {results.length === 0 && <Empty title="No setting matches">Try one plain word.</Empty>}
+          <ul className="lines">
+            {results.map((one) => (
+              <Row key={one.key} {...one} onClick={() => show(one.to)} />
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <fieldset className="looks">
+            <legend>Look</legend>
+            {LOOKS.map(([key, label]) => (
+              <label key={key}>
+                <input
+                  type="radio"
+                  name="look"
+                  checked={look === key}
+                  onChange={() => setLook(key)}
+                />
+                <i data-look={key} aria-hidden="true">
+                  <b />
+                  <b />
+                </i>
+                <span>{label}</span>
+              </label>
+            ))}
+          </fieldset>
 
-          {data.groups.map((group) => (
-            <section className="group" key={group.name}>
-              <h2>{group.name}</h2>
-              <div className="settings">
-                {group.fields.map((field) => (
-                  <SettingField
-                    key={field.key}
-                    field={field}
-                    models={data.models}
-                    value={draft[field.key] ?? field.value}
-                    onChange={(next) =>
-                      setDraft((current) => ({ ...current, [field.key]: next }))
-                    }
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+          <fieldset className="lines picks">
+            <legend>Motion</legend>
+            {MOTIONS.map(([key, label, hint]) => (
+              <label className="line" key={key}>
+                <span>
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </span>
+                <input
+                  type="radio"
+                  name="motion"
+                  checked={motion === key}
+                  onChange={() => setMotion(key)}
+                />
+              </label>
+            ))}
+          </fieldset>
 
-          <p className="muted foot">
-            For safety, these can't be changed here: {data.locked.join(", ")}. Edit the .env
-            file by hand to change who can reach Sally.
-          </p>
+          <h3>Sally</h3>
+          <ul className="lines">
+            {PAGES.map(([key, name, Icon, hint]) => (
+              <Row key={key} Icon={Icon} title={name} hint={hint} onClick={() => show(key)} />
+            ))}
+          </ul>
 
-          {changes > 0 && (
-            <div className="savebar enter">
-              <span>{changes === 1 ? "1 change" : `${changes} changes`}</span>
-              <button className="secondary" onClick={() => setDraft({})}>
-                Discard
-              </button>
-              <button className="primary" onClick={save} disabled={saving}>
-                {saving ? "Saving…" : "Save"}
-              </button>
-            </div>
+          <h3>On your PC</h3>
+          {!data && <Loading rows={3} />}
+          <ul className="lines">
+            {groups.map((one) => (
+              <Row
+                key={one.name}
+                title={one.name}
+                hint={one.fields.map((field) => field.label).join(", ")}
+                onClick={() => show(`group:${one.name}`)}
+              />
+            ))}
+          </ul>
+          {data && (
+            <p className="muted foot">
+              These are kept in the .env file on your PC. For safety, some can&rsquo;t be changed
+              here: {data.locked.join(", ")}. Edit the file by hand to change who can reach Sally.
+            </p>
           )}
         </>
       )}
-    </Page>
+    </div>
+  );
+
+  return (
+    <Sheet
+      open={open}
+      onClose={() => {
+        setDeep(false);
+        setQuery("");
+        onClose();
+      }}
+      title={title}
+      kind="settings-sheet"
+      done="Done"
+      head={
+        <div className="sheet-title" key={panel}>
+          {panel && (
+            <button className="icon" onClick={() => show("")} aria-label="All settings">
+              <ArrowLeft size={20} />
+            </button>
+          )}
+          <h2>{title}</h2>
+        </div>
+      }
+    >
+      {notice}
+      {(data?.restart_required || note) && (
+        <div className="banner enter" role="status">
+          <span>{note || "Some saved settings are waiting for a restart."}</span>
+          {data.restart_required && (
+            <button className="primary small" onClick={settings.restart} disabled={restarting}>
+              {restarting ? "Restarting…" : "Restart now"}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className={deep ? (panel ? "deeper" : "shallower") : ""} key={panel}>
+        {!panel && home}
+        {panel === "memory" && <MemoryPage ask={ask} onError={onError} />}
+        {panel === "tools" && <ToolsPage onError={onError} />}
+        {panel === "system" && (
+          <SystemPage stats={stats} health={health} online={online} onRefresh={onRefresh} />
+        )}
+        {panel === "help" && (
+          <HelpPage onError={onError} onTry={onTry} busy={busy} commands={commands} />
+        )}
+        {group && (
+          <Panel about="Changes work after a restart.">
+            <div className="lines">
+              {group.fields.map((field) => (
+                <SettingField
+                  key={field.key}
+                  field={field}
+                  models={data.models}
+                  value={draft[field.key] ?? field.value}
+                  onChange={(next) => setDraft((now) => ({ ...now, [field.key]: next }))}
+                />
+              ))}
+            </div>
+          </Panel>
+        )}
+      </div>
+
+      {changes > 0 && (
+        <div className="savebar enter">
+          <span>{changes === 1 ? "1 change" : `${changes} changes`}</span>
+          <button className="secondary" onClick={() => setDraft({})}>
+            Discard
+          </button>
+          <button className="primary" onClick={settings.save} disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
+    </Sheet>
   );
 }

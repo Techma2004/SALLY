@@ -1,110 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ListPlus, PanelLeft, Square, SquarePen,
+  ArrowDown, ArrowUp, ChevronDown, ChevronUp, EllipsisVertical, ListPlus, Plus, Square,
+  SquarePen, X,
 } from "lucide-react";
-import { TOUCH, clock } from "./lib.js";
+import { TOUCH } from "./lib.js";
+import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
+import { moves } from "./motion.js";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
-import { Loading, Mark, Split } from "./ui.jsx";
+import { Loading, Mark, Split, Top } from "./ui.jsx";
 
 const STARTERS = [
   "What time is it?",
   "How is my machine doing?",
   "What do you know about me?",
 ];
-
-// "tool → calculator (0.95): reason" -> a short, human label.
-// Plain conversation gets no label at all.
-function routeLabel(route) {
-  if (!route) return "";
-
-  const [kind, rest = ""] = route.split(" → ");
-  const target = rest.split(/ \(|: /)[0];
-
-  if (kind === "chat" || kind === "self") return "";
-  if (kind === "memory") return target === "save" ? "Saved to memory" : "From memory";
-  if (kind === "tool") return `Used ${target.replace(/_/g, " ")}`;
-  if (kind === "agent") return `${target.charAt(0).toUpperCase()}${target.slice(1)} agent`;
-
-  return `${kind}: ${target}`;
-}
-
-function formatElapsed(ms) {
-  if (ms == null) return "";
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
-function CodeBlock({ code }) {
-  const [copied, setCopied] = useState(false);
-
-  const newline = code.indexOf("\n");
-  const first = newline >= 0 ? code.slice(0, newline).trim() : "";
-  const hasLanguage = newline >= 0 && /^[\w+#.-]{1,20}$/.test(first);
-  const body = (hasLanguage ? code.slice(newline + 1) : code).replace(/\n$/, "");
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(body);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard can be unavailable on insecure origins.
-    }
-  };
-
-  return (
-    <div className="code-block">
-      <div className="code-block-bar">
-        <span>{hasLanguage ? first : "code"}</span>
-        <button type="button" onClick={copy} aria-label="Copy code">
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre>
-        <code>{body}</code>
-      </pre>
-    </div>
-  );
-}
-
-function InlineText({ text }) {
-  return text
-    .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)
-    .map((piece, index) => {
-      if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) {
-        return (
-          <code className="inline-code" key={index}>
-            {piece.slice(1, -1)}
-          </code>
-        );
-      }
-
-      if (piece.length > 4 && piece.startsWith("**") && piece.endsWith("**")) {
-        return <strong key={index}>{piece.slice(2, -2)}</strong>;
-      }
-
-      return piece;
-    });
-}
-
-// Tiny, dependency-free renderer: fenced code, `inline code`, **bold**.
-// Everything is rendered as React text nodes, never as raw HTML.
-function MessageContent({ text, streaming }) {
-  const parts = text.split("```");
-
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <CodeBlock code={part} key={index} />
-        ) : (
-          <InlineText text={part} key={index} />
-        )
-      )}
-      {streaming && <span className="stream-cursor" aria-hidden="true" />}
-    </>
-  );
-}
 
 /** A dot that travels along the line until the first word arrives. */
 function Thinking() {
@@ -121,103 +30,6 @@ function Thinking() {
         <i />
       </span>
       {seconds >= 3 ? `Thinking, ${seconds} s` : "Thinking"}
-    </div>
-  );
-}
-
-function TraceDetails({ trace }) {
-  const steps = (trace.phases || [])
-    .map((phase) => `${phase.name} ${Math.round(phase.ms)} ms`)
-    .join(" → ");
-
-  return (
-    <div className="trace">
-      <dl>
-        <div>
-          <dt>Route</dt>
-          <dd>
-            {trace.route?.type}: {trace.route?.target}
-            <small>{trace.route?.reason}</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Timeline</dt>
-          <dd>
-            {steps || "—"} <small>{Math.round(trace.total_ms)} ms total</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Model</dt>
-          <dd>
-            {trace.model_calls} call{trace.model_calls === 1 ? "" : "s"}
-            {trace.narrated ? ", wording by the model, facts checked" : ""}
-          </dd>
-        </div>
-        {(trace.notes || []).length > 0 && (
-          <div>
-            <dt>Notes</dt>
-            <dd>{trace.notes.join(". ")}</dd>
-          </div>
-        )}
-      </dl>
-      {trace.event && (
-        <>
-          <p className="trace-label">What happened (the JSON the model was given)</p>
-          <pre>{JSON.stringify(trace.event, null, 2)}</pre>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Reply({ item, tasks, jobs, onError }) {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const mine = tasks
-    .filter((task) => task.message_id != null && task.message_id === (item.message_id ?? item.id))
-    .reverse();
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(item.content);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      onError("Copying isn't available here.");
-    }
-  };
-
-  const label = routeLabel(item.route);
-
-  return (
-    <div className={item.fresh ? "reply fresh" : "reply"}>
-      <div className="text">
-        <MessageContent text={item.content} streaming={item.streaming} />
-      </div>
-
-      {mine.map((task) => (
-        <TaskCard key={task.id} task={task} current={task.id === jobs.item} {...jobs} />
-      ))}
-
-      {!item.streaming && (
-        <div className="meta">
-          <button className="quiet" onClick={copy} aria-label={copied ? "Copied" : "Copy"}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-          </button>
-          {item.trace && (
-            <button className="quiet" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? "Hide details" : "Details"}
-            </button>
-          )}
-          {label && <span>{label}</span>}
-          {item.stopped && <span>Stopped</span>}
-          <time dateTime={item.created_at}>
-            {clock(item.created_at)}
-            {item.elapsed_ms != null && open && `, took ${formatElapsed(item.elapsed_ms)}`}
-          </time>
-        </div>
-      )}
-      {open && item.trace && <TraceDetails trace={item.trace} />}
     </div>
   );
 }
@@ -258,19 +70,24 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
   );
 }
 
-function Composer({ chat, commands, onNewTask, onError }) {
-  const { message, setMessage, busy, send, stop, inputRef } = chat;
+function Composer({ chat, place, commands, onNewTask, onError }) {
+  const { message, write, replyTo, messages, busy, send, stop, inputRef } = chat;
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [tall, setTall] = useState(false);
   const menuRef = useRef(null);
+  const boxRef = useRef(null);
+  const quoted = messages.find((item) => item.id === replyTo);
 
-  // Grow with the text.
+  // Grow with the text. Once it's more than a line the buttons move below it.
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [message]);
+    if (!message) setTall(false);
+    else if (el.scrollHeight > 56) setTall(true);
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [message, tall]);
 
   const query = /^\/[a-z]*$/i.test(message) ? message.slice(1).toLowerCase() : null;
   const items =
@@ -283,10 +100,11 @@ function Composer({ chat, commands, onNewTask, onError }) {
   }, [active, open]);
 
   const run = (command) => {
-    setMessage("");
+    write("");
     setIndex(0);
     command.run();
   };
+  const submit = () => send(message, { from: boxRef.current.getBoundingClientRect() });
 
   const onKeyDown = (event) => {
     if (open) {
@@ -308,6 +126,10 @@ function Composer({ chat, commands, onNewTask, onError }) {
       }
     }
 
+    if (event.key === "Escape" && quoted) {
+      write(message, null);
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey) return;
 
     if (query !== null && items.length === 0) {
@@ -318,7 +140,7 @@ function Composer({ chat, commands, onNewTask, onError }) {
 
     if (!TOUCH && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      send();
+      submit();
     }
   };
 
@@ -343,23 +165,37 @@ function Composer({ chat, commands, onNewTask, onError }) {
           ))}
         </ul>
       )}
-      <div className="composer">
-        <button className="icon" onClick={onNewTask} aria-label="New task" title="New task">
-          <ListPlus size={21} />
-        </button>
+      <div className={tall ? "composer tall" : "composer"} ref={boxRef}>
+        {quoted && (
+          <div className="answering" key={quoted.id}>
+            <Quote item={quoted} onOpen={() => inputRef.current?.focus()}>
+              <button
+                type="button"
+                className="icon"
+                onClick={() => write(message, null)}
+                aria-label="Don't reply to this message"
+              >
+                <X size={18} />
+              </button>
+            </Quote>
+          </div>
+        )}
         <textarea
           ref={inputRef}
           value={message}
           onChange={(event) => {
-            setMessage(event.target.value);
+            write(event.target.value);
             setIndex(0);
             setDismissed(false);
           }}
           onKeyDown={onKeyDown}
-          placeholder={busy ? "Sally is replying" : "Message Sally"}
+          placeholder={busy ? "Sally is replying" : place ? `Message Sally in ${place}` : "Message Sally"}
           rows={1}
           aria-label="Message Sally"
         />
+        <button className="icon add" onClick={onNewTask} aria-label="New task" title="New task">
+          <Plus size={22} />
+        </button>
         {busy ? (
           <button className="send stop" onClick={stop} aria-label="Stop generating" title="Stop">
             <Square size={14} fill="currentColor" />
@@ -367,7 +203,7 @@ function Composer({ chat, commands, onNewTask, onError }) {
         ) : (
           <button
             className="send"
-            onClick={() => send()}
+            onClick={submit}
             disabled={!message.trim()}
             aria-label="Send message"
             title="Send"
@@ -381,24 +217,125 @@ function Composer({ chat, commands, onNewTask, onError }) {
   );
 }
 
+/* ---------- find in chat ---------- */
+
+/** Every place the words appear, as ranges over the text on the page. */
+function lookFor(root, query) {
+  const wanted = query.trim().toLowerCase();
+  if (!root || !wanted) return [];
+
+  const found = [];
+  const walk = document.createTreeWalker(root, 4 /* text */);
+  while (walk.nextNode()) {
+    const node = walk.currentNode;
+    if (node.parentElement.closest("button, time")) continue;
+    const text = node.data.toLowerCase();
+    for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + wanted.length)) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + wanted.length);
+      found.push(range);
+    }
+  }
+  return found;
+}
+
+function FindBar({ root, messages, onClose }) {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState([]);
+  const [at, setAt] = useState(0);
+
+  useEffect(() => {
+    const next = lookFor(root.current, query);
+    setFound(next);
+    setAt(Math.max(0, next.length - 1));
+  }, [query, messages]);
+
+  // The browser paints the ranges itself, so the messages stay as they are.
+  useEffect(() => {
+    if (!globalThis.CSS?.highlights || !globalThis.Highlight) return undefined;
+    CSS.highlights.set("found", new Highlight(...found));
+    CSS.highlights.set("found-here", new Highlight(...found.slice(at, at + 1)));
+    return () => {
+      CSS.highlights.delete("found");
+      CSS.highlights.delete("found-here");
+    };
+  }, [found, at]);
+
+  useEffect(() => {
+    found[at]?.startContainer.parentElement?.scrollIntoView?.({
+      block: "center",
+      behavior: moves() ? "smooth" : "auto",
+    });
+  }, [found, at]);
+
+  const step = (by) => found.length && setAt((at + by + found.length) % found.length);
+
+  return (
+    <div className="find enter" role="search">
+      <input
+        autoFocus
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") step(event.shiftKey ? 1 : -1);
+          if (event.key === "Escape") onClose();
+        }}
+        placeholder="Find in this chat"
+        aria-label="Find in this chat"
+      />
+      <span className="find-count" role="status">
+        {query.trim() && (found.length ? `${at + 1} of ${found.length}` : "Nothing")}
+      </span>
+      <button className="icon" onClick={() => step(-1)} disabled={found.length < 2} aria-label="Earlier match">
+        <ChevronUp size={20} />
+      </button>
+      <button className="icon" onClick={() => step(1)} disabled={found.length < 2} aria-label="Later match">
+        <ChevronDown size={20} />
+      </button>
+      <button className="icon" onClick={onClose} aria-label="Stop finding">
+        <X size={20} />
+      </button>
+    </div>
+  );
+}
+
+/* ---------- the screen ---------- */
+
 export function ChatPage({
-  chat, tasks, jobs, onClose, commands, onNewTask, onHistory, onHelp, onError,
+  chat, tasks, jobs, onClose, commands, onNew, onNewTask, onHelp, onMenu, onTitle, finding,
+  onStopFinding, onError, say,
 }) {
   const scrollRef = useRef(null);
+  const logRef = useRef(null);
   const [atEnd, setAtEnd] = useState(true);
+  const [lifted, setLifted] = useState(null);
+  const [sources, setSources] = useState(null);
+  const [lit, setLit] = useState(null);
   const { messages, busy, loading, stickRef } = chat;
+
+  const place = chat.channels.find((item) => item.id === chat.channel);
+  const asking = tasks.filter((task) => task.state === "asking");
+  const named = chat.channels.length > 1 ? place?.name : "";
 
   const toEnd = (smooth) => {
     const el = scrollRef.current;
     if (!el) return;
-    if (smooth) el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
+    if (smooth && moves()) el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
     else el.scrollTop = el.scrollHeight;
   };
 
   // Stay with the newest message unless the reader scrolled up.
   useEffect(() => {
     if (stickRef.current) toEnd();
-  }, [messages, busy, tasks]);
+  }, [messages, busy, tasks, chat.replyTo]);
+
+  useEffect(() => {
+    if (lit == null) return undefined;
+    const timer = window.setTimeout(() => setLit(null), 1700);
+    return () => window.clearTimeout(timer);
+  }, [lit]);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -407,22 +344,52 @@ export function ChatPage({
     setAtEnd(near);
   };
 
+  const jump = (id) => {
+    const el = logRef.current?.querySelector(`[data-message="${id}"]`);
+    if (!el) return;
+    stickRef.current = false;
+    el.scrollIntoView?.({ block: "center", behavior: moves() ? "smooth" : "auto" });
+    setLit(id);
+  };
+
+  const reply = (item) => {
+    chat.write(chat.message, item.id);
+    window.setTimeout(() => chat.inputRef.current?.focus(), 60);
+  };
+
   const waiting = busy && !messages.some((item) => item.streaming);
   const blank = messages.length === 0 && !busy;
+  const newest = messages.at(-1);
+  const byId = new Map(messages.map((item) => [item.id, item]));
 
   const list = (
     <div className="chat">
-      <header className="chat-bar">
-        <button className="icon narrow" onClick={onHistory} aria-label="Your chats">
-          <PanelLeft size={21} />
-        </button>
-        <h2>{blank ? "" : chat.title}</h2>
-        <button className="icon narrow" onClick={chat.startNew} aria-label="New chat">
-          <SquarePen size={20} />
-        </button>
-      </header>
-
       <div className="scroller" ref={scrollRef} onScroll={onScroll}>
+        {finding ? (
+          <FindBar root={logRef} messages={messages} onClose={onStopFinding} />
+        ) : (
+          <Top
+            plain
+            title={blank ? "New chat" : chat.title || "New chat"}
+            sub={
+              asking.length
+                ? `${asking.length} ${asking.length === 1 ? "needs" : "need"} you`
+                : named
+            }
+            alert={asking.length > 0}
+            onTitle={() => onTitle(asking)}
+          >
+            <button className="icon" onClick={onNew} aria-label="New chat" title="New chat">
+              <SquarePen size={20} />
+            </button>
+            {chat.id && (
+              <button className="icon" onClick={onMenu} aria-label="Chat menu" aria-haspopup="dialog">
+                <EllipsisVertical size={20} />
+              </button>
+            )}
+          </Top>
+        )}
+
         {loading ? (
           <div className="column">
             <Loading rows={4} />
@@ -436,22 +403,37 @@ export function ChatPage({
             onHelp={onHelp}
           />
         ) : (
-          <div className="column" role="log" aria-live="polite" aria-label="Conversation">
-            {messages.map((item) =>
-              item.role === "user" ? (
-                <div className={item.fresh ? "said fresh" : "said"} key={item.key ?? item.id}>
-                  <MessageContent text={item.content} />
-                </div>
-              ) : (
-                <Reply
-                  key={item.key ?? item.id}
-                  item={item}
-                  tasks={tasks}
-                  jobs={jobs}
-                  onError={onError}
-                />
-              )
-            )}
+          <div
+            className="column opened"
+            key={chat.turn}
+            ref={logRef}
+            role="log"
+            aria-live="polite"
+            aria-label="Conversation"
+          >
+            {messages.map((item, at) => (
+              <Message
+                key={item.key ?? item.id}
+                item={item}
+                quoted={byId.get(item.reply_to)}
+                newest={item === newest}
+                lit={lit === item.id}
+                tasks={tasks}
+                jobs={jobs}
+                say={say}
+                onLift={setLifted}
+                onReact={chat.react}
+                onJump={jump}
+                onSources={setSources}
+                // A job's message would start its jobs a second time.
+                onAgain={
+                  item === newest && !busy && typeof item.id === "number" &&
+                  !/^\s*\/tasks?\b/i.test(messages[at - 1]?.content || "")
+                    ? chat.tryAgain
+                    : null
+                }
+              />
+            ))}
             {waiting && <Thinking />}
           </div>
         )}
@@ -463,7 +445,23 @@ export function ChatPage({
         </button>
       )}
 
-      <Composer chat={chat} commands={commands} onNewTask={onNewTask} onError={onError} />
+      <Composer
+        chat={chat}
+        place={named && chat.channel !== "main" ? named : ""}
+        commands={commands}
+        onNewTask={onNewTask}
+        onError={onError}
+      />
+
+      <LiftedMessage
+        lifted={lifted}
+        onClose={() => setLifted(null)}
+        onReact={chat.react}
+        onReply={reply}
+        onSources={setSources}
+        say={say}
+      />
+      <SourcesSheet item={sources} onClose={() => setSources(null)} />
     </div>
   );
 

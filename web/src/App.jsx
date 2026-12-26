@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Brain, CircleHelp, Ellipsis, Gauge, ListChecks, MessageSquare, NotebookText, Plus,
-  Settings2, Trash2, Waypoints, Wrench, X,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
 import { BrainPage } from "./Brain.jsx";
 import { ChatPage } from "./Chat.jsx";
-import { HelpPage, MemoryPage, SystemPage, ToolsPage } from "./Pages.jsx";
-import { SettingsPage } from "./Settings.jsx";
-import { NewTaskSheet, TasksPage, activeCount, useTasks } from "./Tasks.jsx";
+import { Bar, Side } from "./Drawer.jsx";
+import { SettingsSheet } from "./Settings.jsx";
+import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
 import { WorkersPage } from "./Workers.jsx";
-import { OFFLINE, TOUCH, api, getUserId, isWide, post, readEvents, when } from "./lib.js";
-import { Mark, Sheet, useConfirm } from "./ui.jsx";
+import { OFFLINE, TOUCH, api, getUserId, isWide, post, share } from "./lib.js";
+import { LOOKS, useKeyboard, useLook, useMedia } from "./look.js";
+import { useDrag, useMotion } from "./motion.js";
+import { Menu, Shell, Toast, useAsk } from "./ui.jsx";
+import { useChat } from "./useChat.js";
 import { usePlace } from "./usePlace.js";
 import "./styles/base.css";
 import "./styles/shell.css";
@@ -19,45 +19,8 @@ import "./styles/tasks.css";
 import "./styles/pages.css";
 
 const CLEANUP_KEY = "sally-legacy-cache-cleaned-v1";
-const THEME_KEY = "sally-theme";
 const REFRESH_MS = 30000;
-
-const MAIN = [
-  ["chat", "Chat", MessageSquare],
-  ["tasks", "Tasks", ListChecks],
-  ["workers", "Workers", Waypoints],
-  ["brain", "Brain", NotebookText],
-];
-const MORE = [
-  ["memory", "Memory", Brain],
-  ["tools", "Tools", Wrench],
-  ["system", "System", Gauge],
-  ["settings", "Settings", Settings2],
-  ["help", "Help", CircleHelp],
-];
-
-/** "light", "dark", or "auto" to follow the device. */
-function useTheme() {
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || "auto");
-
-  useEffect(() => {
-    const device = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const dark = theme === "dark" || (theme === "auto" && device?.matches);
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
-      document
-        .querySelector('meta[name="theme-color"]')
-        ?.setAttribute("content", dark ? "#161827" : "#f7f7fa");
-    };
-
-    localStorage.setItem(THEME_KEY, theme);
-    apply();
-    device?.addEventListener?.("change", apply);
-    return () => device?.removeEventListener?.("change", apply);
-  }, [theme]);
-
-  return [theme, setTheme];
-}
+const NO_MENU = { at: null, items: [] };
 
 /** One-time cleanup of the old service worker and caches (no forced reload). */
 function useOldCacheCleanup() {
@@ -84,281 +47,64 @@ function useOldCacheCleanup() {
   }, []);
 }
 
-/** Everything the chat needs to remember while you look at other screens. */
-function useChat({ userId, onError, onJobs }) {
-  const [id, setId] = useState(null);
-  const [title, setTitle] = useState("");
-  const [chats, setChats] = useState([]);
-  const [messages, setMessages] = useState([]);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const stickRef = useRef(true);
-  const inputRef = useRef(null);
-  const abortRef = useRef(null);
+/** The page and the drawer behind it, which follows your finger. */
+function useDrawer({ frameRef, open, onOpen, onClose, phone }) {
+  const width = () => frameRef.current.previousElementSibling.offsetWidth;
 
-  const owner = `user_id=${encodeURIComponent(userId)}`;
-
-  const refresh = async () => {
-    const data = await api(`/conversations?${owner}`);
-    const next = data.conversations || [];
-    setChats(next);
-    return next;
-  };
-
-  const open = async (chatId) => {
-    setLoading(true);
-    try {
-      const data = await api(`/conversations/${encodeURIComponent(chatId)}?${owner}`);
-      stickRef.current = true;
-      setId(data.conversation.id);
-      setTitle(data.conversation.title);
-      setMessages(data.messages || []);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const clear = () => {
-    abortRef.current?.abort();
-    stickRef.current = true;
-    setId(null);
-    setTitle("");
-    setMessages([]);
-    setMessage("");
-  };
-
-  const remove = async (chatId) => {
-    await api(`/conversations/${encodeURIComponent(chatId)}?${owner}`, { method: "DELETE" });
-    if (chatId === id) clear();
-    await refresh();
-  };
-
-  const send = async (prefilled) => {
-    const text = (prefilled ?? message).trim();
-    if (!text || busy) return;
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    const stamp = Date.now();
-    const userItem = {
-      id: `local-${stamp}`,
-      role: "user",
-      content: text,
-      created_at: new Date().toISOString(),
-      fresh: true,
-    };
-    const replyId = `reply-${stamp}`;
-    let accepted = false;
-    let activeId = id;
-
-    const patchReply = (patch) =>
-      setMessages((current) =>
-        current.map((item) => (item.id === replyId ? { ...item, ...patch } : item))
-      );
-
-    stickRef.current = true;
-    setMessages((current) => [...current, userItem]);
-    setMessage("");
-    setBusy(true);
-    onError("");
-
-    try {
-      const response = await fetch("/chat/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          user_id: userId,
-          source: "web",
-          conversation_id: id,
-        }),
-        signal: controller.signal,
-      }).catch((err) => {
-        if (err.name === "AbortError") throw err;
-        throw new Error(OFFLINE);
-      });
-
-      if (!response.ok) {
-        let detail = "";
-        try {
-          detail = (await response.json()).detail;
-        } catch {
-          // Non-JSON error body.
-        }
-        throw new Error(detail || "Sally could not process the request.");
-      }
-
-      await readEvents(response, (event) => {
-        if (event.type === "start") {
-          accepted = true;
-          activeId = event.conversation_id;
-          setId(event.conversation_id);
-          setMessages((current) => [
-            ...current,
-            {
-              id: replyId,
-              // The id changes when the answer is saved. The key doesn't, so
-              // the message stays in place instead of arriving twice.
-              key: replyId,
-              role: "assistant",
-              content: "",
-              created_at: new Date().toISOString(),
-              streaming: true,
-              fresh: true,
-              route: event.route,
-            },
-          ]);
-        } else if (event.type === "token") {
-          setMessages((current) =>
-            current.map((item) =>
-              item.id === replyId
-                ? { ...item, content: item.content + event.text }
-                : item
-            )
-          );
-        } else if (event.type === "done") {
-          if (!event.answer) {
-            setMessages((current) => current.filter((item) => item.id !== replyId));
-            onError(event.error || "Sally returned an empty answer.");
-          } else {
-            patchReply({
-              id: `assistant-${event.task_id}-${stamp}`,
-              message_id: event.message_id,
-              content: event.answer,
-              streaming: false,
-              agent_name: event.agent_name,
-              route: event.route,
-              elapsed_ms: event.elapsed_ms,
-              trace: event.trace,
-            });
-            if (event.route === "task") onJobs(event.message_id);
-          }
-        } else if (event.type === "error") {
-          throw new Error(event.detail);
-        }
-      });
-    } catch (err) {
-      if (err.name === "AbortError") {
-        patchReply({ streaming: false, stopped: true });
-      } else {
-        onError(err.message);
-
-        setMessages((current) =>
-          current.filter(
-            (item) =>
-              !(item.id === replyId && !item.content) &&
-              !(item.id === userItem.id && !accepted)
-          )
-        );
-
-        patchReply({ streaming: false });
-
-        if (!accepted) setMessage(text);
-      }
-    } finally {
-      abortRef.current = null;
-      setBusy(false);
-      // On a phone this would open the keyboard over the answer.
-      if (!TOUCH) inputRef.current?.focus();
-
-      refresh()
-        .then((list) => {
-          const match = list.find((item) => item.id === activeId);
-          if (match) setTitle(match.title);
-        })
-        .catch(() => {});
-    }
-  };
-
-  return {
-    id, title, chats, messages, message, setMessage, busy, loading, stickRef, inputRef,
-    refresh, open, clear, remove, send, stop: () => abortRef.current?.abort(),
-  };
+  useDrag(frameRef, {
+    axis: "x",
+    start: (distance, event) =>
+      phone && (open ? distance < 0 : distance > 0) &&
+      !event.target.closest("pre, input, textarea"),
+    move: (distance) => {
+      const at = Math.min(width(), Math.max(0, (open ? width() : 0) + distance));
+      frameRef.current.style.transition = "none";
+      frameRef.current.style.transform = `translateX(${at}px)`;
+    },
+    end: (distance, speed) => {
+      frameRef.current.style.transition = "";
+      frameRef.current.style.transform = "";
+      if (!open && (distance > width() / 3 || speed > 0.4)) onOpen();
+      if (open && (distance < -width() / 3 || speed < -0.4)) onClose();
+    },
+  });
 }
 
-function ChatList({ chat, onOpen, onDelete }) {
-  if (chat.chats.length === 0) {
-    return <p className="muted">Your chats are kept here, on your own PC.</p>;
-  }
-
-  return (
-    <ul className="chat-list">
-      {chat.chats.map((entry) => (
-        <li key={entry.id}>
-          <button
-            className={entry.id === chat.id ? "current" : ""}
-            aria-current={entry.id === chat.id ? "true" : undefined}
-            onClick={() => onOpen(entry.id)}
-          >
-            <span>{entry.title}</span>
-            <small>{when(entry.updated_at)}</small>
-          </button>
-          <button className="icon" onClick={() => onDelete(entry)} aria-label={`Delete ${entry.title}`}>
-            <Trash2 size={16} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Nav({ view, go, active, onMore, moreOpen }) {
-  const inMore = MORE.some(([key]) => key === view);
-
-  return (
-    <nav className="nav" aria-label="Screens">
-      {MAIN.map(([key, label, Icon]) => (
-        <button
-          key={key}
-          aria-current={view === key ? "page" : undefined}
-          onClick={() => go(key)}
-        >
-          <span className="nav-icon">
-            <Icon size={21} aria-hidden="true" />
-            {key === "tasks" && active > 0 && (
-              <span className="count" key={active} aria-label={`${active} under way`}>
-                {active}
-              </span>
-            )}
-          </span>
-          {label}
-        </button>
-      ))}
-      <button
-        aria-current={inMore ? "page" : undefined}
-        aria-haspopup="dialog"
-        aria-expanded={moreOpen}
-        onClick={onMore}
-      >
-        <span className="nav-icon">
-          <Ellipsis size={21} aria-hidden="true" />
-        </span>
-        More
-      </button>
-    </nav>
-  );
+/** A screen comes in from its own side of the bar, once. */
+function View({ move, children }) {
+  const [way] = useState(move);
+  return <div className={`view ${way || ""}`}>{children}</div>;
 }
 
 function App() {
   const userId = useMemo(getUserId, []);
   const tasks = useTasks(userId);
-  const { view, item, go, close, move } = usePlace();
-  const [theme, setTheme] = useTheme();
-  const [ask, confirmDialog] = useConfirm();
-  const [sheet, setSheet] = useState("");
+  const place = usePlace();
+  const { view, item, go, close, move, drawer, openDrawer, closeDrawer } = place;
+  const [look, setLook] = useLook();
+  const [motion, setMotion] = useMotion();
+  const [ask, askDialog] = useAsk();
+  const [taskSheet, setTaskSheet] = useState(false);
+  const [settings, setSettings] = useState({ open: false, panel: "" });
+  const [menu, setMenu] = useState(NO_MENU);
+  const [finding, setFinding] = useState(false);
+  const [word, setWord] = useState(null);
   const [error, setError] = useState("");
   const [online, setOnline] = useState(null);
   const [health, setHealth] = useState(null);
   const [stats, setStats] = useState(null);
+  const [inbox, setInbox] = useState(0);
   const [startedBy, setStartedBy] = useState(null);
+  const phone = !useMedia("(min-width: 900px)");
+  const [frame] = useState(() => ({ current: null }));
 
   const chat = useChat({ userId, onError: setError, onJobs: setStartedBy });
   useOldCacheCleanup();
+  useKeyboard();
+  useDrawer({ frameRef: frame, open: drawer, onOpen: openDrawer, onClose: closeDrawer, phone });
 
   const fail = (err) => setError(err.message);
-  const closeSheet = () => setSheet("");
+  const say = (text) => setWord({ text });
 
   const refreshStatus = () =>
     Promise.all([api("/health"), api("/system/stats")])
@@ -371,19 +117,23 @@ function App() {
         setOnline(false);
         throw err;
       });
+  const lookInbox = () =>
+    api("/brain")
+      .then((data) => setInbox(data.inbox.length))
+      .catch(() => {});
 
   // First load, then look again only while the tab is visible.
   useEffect(() => {
     let cancelled = false;
 
     refreshStatus().catch(() => {});
-    chat
-      .refresh()
-      .then((list) => !cancelled && list[0] && chat.open(list[0].id))
-      .catch((err) => !cancelled && err.message !== OFFLINE && fail(err));
+    lookInbox();
+    chat.load().catch((err) => !cancelled && err.message !== OFFLINE && fail(err));
 
     const poll = () => {
-      if (!document.hidden) refreshStatus().catch(() => {});
+      if (document.hidden) return;
+      refreshStatus().catch(() => {});
+      lookInbox();
     };
     const timer = window.setInterval(poll, REFRESH_MS);
     document.addEventListener("visibilitychange", poll);
@@ -404,39 +154,170 @@ function App() {
     if (view === "chat" && isWide()) go("chat", mine.at(-1).id);
   }, [tasks, startedBy]);
 
-  const tryAgain = () => {
+  useEffect(() => setFinding(false), [chat.turn, view]);
+
+  const reconnect = () => {
     setError("");
     refreshStatus()
-      .then(chat.refresh)
+      .then(chat.chats.length ? chat.refresh : chat.load)
       .catch(() => {});
   };
 
+  /* ---------- chats and channels ---------- */
+
+  // An answer belongs to the chat that's open, so it stays until it's there.
+  const free = () => {
+    if (chat.busy) say("Sally is still answering here. Wait, or stop her first.");
+    return !chat.busy;
+  };
+
   const startNew = () => {
-    chat.clear();
+    chat.blank();
     setError("");
-    closeSheet();
     go("chat");
     if (!TOUCH) window.setTimeout(() => chat.inputRef.current?.focus(), 0);
   };
-
+  const showChats = () => (phone ? openDrawer() : say("Your channels and chats are on the left"));
   const openChat = (id) => {
-    if (chat.busy) return;
-    closeSheet();
+    if (id !== chat.id && !free()) return;
     go("chat");
     if (id !== chat.id) chat.open(id).catch(fail);
   };
-
-  const deleteChat = async (entry) => {
-    if (chat.busy) return;
-    const yes = await ask({
-      title: "Delete this chat?",
-      text: `"${entry.title}" goes for good. Its jobs stay in Tasks.`,
-      action: "Delete it",
+  const openChannel = (channel) => {
+    if (channel.id !== chat.channel) {
+      if (!free()) return;
+      chat.openChannel(channel.id).catch(fail);
+    }
+    // On a phone the drawer stays: the channel's chats are right below.
+    if (!phone) go("chat");
+  };
+  const newChannel = async () => {
+    if (!free()) return;
+    const name = await ask({
+      title: "New channel",
+      text: "A channel keeps the chats and jobs of one subject together.",
+      action: "Make it",
+      value: "",
+      max: 40,
     });
-    if (yes) chat.remove(entry.id).catch(fail);
+    if (!name) return;
+    chat.addChannel(name).then(() => go("chat"), fail);
   };
 
-  const newTask = () => setSheet("task");
+  const channelMenu = (channel, at) =>
+    setMenu({
+      at,
+      title: channel.name,
+      items: [
+        {
+          label: "Rename",
+          Icon: Pencil,
+          run: async () => {
+            const name = await ask({
+              title: "Rename this channel", action: "Rename", value: channel.name, max: 40,
+            });
+            if (name) chat.renameChannel(channel, name).catch(fail);
+          },
+        },
+        {
+          label: "Delete",
+          Icon: Trash2,
+          danger: true,
+          run: async () => {
+            if (channel.id === chat.channel && !free()) return;
+            const yes = await ask({
+              title: "Delete this channel?",
+              text: `Its chats and jobs move to Main. Only "${channel.name}" and its unsent draft go.`,
+              action: "Delete it",
+            });
+            if (yes) chat.removeChannel(channel).catch(fail);
+          },
+        },
+      ],
+    });
+
+  const transcript = (messages) =>
+    messages
+      .map((message) => `${message.role === "user" ? "You" : "Sally"}: ${message.content}`)
+      .join("\n\n");
+  const shareChat = async (entry) => {
+    try {
+      const messages =
+        entry.id === chat.id
+          ? chat.messages
+          : (await api(`/conversations/${encodeURIComponent(entry.id)}?user_id=${encodeURIComponent(userId)}`))
+              .messages;
+      await share(transcript(messages), say);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const chatMenu = (entry, at, open) => {
+    const others = chat.channels.length > 1;
+
+    setMenu({
+      at,
+      title: entry.title,
+      items: [
+        {
+          label: entry.pinned ? "Unpin" : "Pin",
+          Icon: entry.pinned ? PinOff : Pin,
+          run: () =>
+            chat
+              .change(entry.id, { pinned: !entry.pinned })
+              .then(() => say(entry.pinned ? "Unpinned" : "Pinned to the top"), fail),
+        },
+        { label: "Share", Icon: Share2, run: () => shareChat(entry) },
+        {
+          label: "Rename",
+          Icon: Pencil,
+          run: async () => {
+            const title = await ask({
+              title: "Rename this chat", action: "Rename", value: entry.title, max: 120,
+            });
+            if (title) chat.change(entry.id, { title }).catch(fail);
+          },
+        },
+        open && { label: "Find in chat", Icon: Search, run: () => setFinding(true) },
+        others && {
+          label: "Move to a channel",
+          Icon: FolderInput,
+          run: () =>
+            setMenu({
+              at,
+              title: "Move it to",
+              items: chat.channels.map((channel) => ({
+                label: channel.name,
+                on: channel.id === entry.channel,
+                run: () =>
+                  chat
+                    .change(entry.id, { channel: channel.id })
+                    .then(() => say(`Moved to ${channel.name}`), fail),
+              })),
+            }),
+        },
+        {
+          label: "Delete",
+          Icon: Trash2,
+          danger: true,
+          run: async () => {
+            if (entry.id === chat.id && !free()) return;
+            const yes = await ask({
+              title: "Delete this chat?",
+              text: `"${entry.title}" goes for good. Its jobs stay in Tasks.`,
+              action: "Delete it",
+            });
+            if (yes) chat.remove(entry.id).catch(fail);
+          },
+        },
+      ],
+    });
+  };
+
+  /* ---------- jobs ---------- */
+
+  const newTask = () => setTaskSheet(true);
   const jobs = {
     onStop: (task) =>
       api(
@@ -446,175 +327,202 @@ function App() {
     onDecide: (task, allow) =>
       post(`/tasks/${encodeURIComponent(task.id)}/decide`, { allow, user_id: userId }).catch(fail),
     onAgain: (task) =>
-      post("/tasks", { goal: task.goal, user_id: userId, worker: task.worker })
+      post("/tasks", {
+        goal: task.goal, user_id: userId, worker: task.worker, channel: task.channel,
+      })
         .then((next) => go("tasks", next.id))
         .catch(fail),
     onChat: (task) => openChat(task.conversation_id),
   };
+  const addTask = (goal, channel) =>
+    post("/tasks", { goal, user_id: userId, channel }).then(
+      () => true,
+      (err) => {
+        fail(err);
+        return false;
+      }
+    );
+
+  /* ---------- settings ---------- */
+
+  const openSettings = (panel = "") => setSettings({ open: true, panel });
+  const closeSettings = () => setSettings((now) => ({ ...now, open: false }));
 
   const commands = [
-    { name: "help", hint: "What Sally can do and how to ask", run: () => go("help") },
+    { name: "help", hint: "What Sally can do and how to ask", run: () => openSettings("help") },
     { name: "task", hint: "Start work in the background", run: newTask },
     { name: "tasks", hint: "See every job", run: () => go("tasks") },
     { name: "workers", hint: "See who does the jobs", run: () => go("workers") },
     { name: "brain", hint: "Open the notes your agents share", run: () => go("brain") },
     { name: "new", hint: "Start a new chat", run: startNew },
-    { name: "history", hint: "Open your chats", run: () => setSheet("chats") },
-    { name: "memory", hint: "See what Sally remembers", run: () => go("memory") },
-    { name: "tools", hint: "See the exact tools", run: () => go("tools") },
-    { name: "system", hint: "Model and machine details", run: () => go("system") },
-    { name: "settings", hint: "Change the model and more", run: () => go("settings") },
+    { name: "find", hint: "Find words in this chat", run: () => setFinding(true) },
+    { name: "history", hint: "Open your channels and chats", run: showChats },
+    { name: "memory", hint: "See what Sally remembers", run: () => openSettings("memory") },
+    { name: "tools", hint: "See the exact tools", run: () => openSettings("tools") },
+    { name: "system", hint: "Model and machine details", run: () => openSettings("system") },
+    { name: "settings", hint: "Change the look, the model and more", run: () => openSettings() },
     {
       name: "theme",
-      hint: "Switch between light and dark",
-      run: () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"),
+      hint: "Switch between light, dark and blue-green",
+      run: () => {
+        const shown = LOOKS.slice(1).map(([key]) => key);
+        const now = shown.indexOf(document.documentElement.dataset.theme);
+        setLook(shown[(now + 1) % shown.length]);
+      },
     },
   ];
+  // From the help page a command has to leave the sheet first.
+  const fromHelp = commands.map((command) => ({
+    ...command,
+    run: () => {
+      closeSettings();
+      command.run();
+    },
+  }));
 
-  const tryExample = (example) => {
-    go("chat");
-    chat.send(example);
-  };
+  const asking = (tasks || []).filter((task) => task.state === "asking");
+  const needs = { asking: asking.length, inbox };
+  const out = phone && drawer;
 
-  const state = online === false ? "Not answering" : online ? "Ready" : "Connecting";
-  const chatList = <ChatList chat={chat} onOpen={openChat} onDelete={deleteChat} />;
+  const notices = (
+    <>
+      {online === false && (
+        <div className="notice enter" role="alert">
+          <span>Sally isn&rsquo;t answering. Start her on your PC, then try again.</span>
+          <button className="secondary small" onClick={reconnect}>
+            Try again
+          </button>
+        </div>
+      )}
+      {error && !(online === false && error === OFFLINE) && (
+        <div className="notice bad enter" role="alert">
+          <span>{error}</span>
+          <button className="icon" onClick={() => setError("")} aria-label="Dismiss">
+            <X size={18} />
+          </button>
+        </div>
+      )}
+    </>
+  );
 
   return (
-    <div className="shell" data-move={move || undefined}>
-      <aside className="side">
-        <div className="brand">
-          <Mark />
-          <strong>Sally</strong>
-          <span className="presence" data-on={online ?? undefined}>
-            {state}
-          </span>
-        </div>
-        <Nav
+    <Shell.Provider value={{ openDrawer, say }}>
+      <div className={out ? "shell out" : "shell"} data-move={move || undefined}>
+        <Side
+          chat={chat}
           view={view}
           go={go}
-          active={activeCount(tasks || [])}
-          onMore={() => setSheet("more")}
-          moreOpen={sheet === "more"}
+          needs={needs}
+          online={online}
+          state={online === false ? "Not answering" : online ? "Ready" : "Connecting"}
+          tasks={tasks || []}
+          onChannel={openChannel}
+          onNewChannel={newChannel}
+          onChannelMenu={channelMenu}
+          onOpen={openChat}
+          onNew={startNew}
+          onChatMenu={(entry, at) => chatMenu(entry, at, false)}
+          onSettings={() => openSettings()}
+          hidden={phone && !drawer}
         />
-        <div className="side-chats">
-          <header>
-            <h2>Chats</h2>
-            <button className="icon" onClick={startNew} aria-label="New chat" title="New chat">
-              <Plus size={19} />
-            </button>
-          </header>
-          {chatList}
+
+        <div
+          className="frame"
+          ref={(el) => {
+            frame.current = el;
+          }}
+        >
+          <div className="stage" inert={out ? "" : undefined}>
+            {notices}
+            <View key={view} move={move}>
+              {view === "chat" && (
+                <ChatPage
+                  chat={chat}
+                  tasks={tasks || []}
+                  jobs={{ ...jobs, item, onOpen: (task) => go("chat", task.id) }}
+                  onClose={close}
+                  commands={commands}
+                  onNew={startNew}
+                  onNewTask={newTask}
+                  onHelp={() => openSettings("help")}
+                  onTitle={(asks) =>
+                    asks.length === 1 ? go("tasks", asks[0].id) : asks.length ? go("tasks") : showChats()
+                  }
+                  onMenu={(event) =>
+                    chat.current &&
+                    chatMenu(chat.current, event.currentTarget.getBoundingClientRect(), true)
+                  }
+                  finding={finding}
+                  onStopFinding={() => setFinding(false)}
+                  onError={setError}
+                  say={say}
+                />
+              )}
+              {view === "tasks" && (
+                <TasksPage
+                  tasks={tasks}
+                  item={item}
+                  channels={chat.channels}
+                  channel={chat.channel}
+                  onNew={newTask}
+                  onAdd={addTask}
+                  onOpen={(task) => go("tasks", task.id)}
+                  onClose={close}
+                  {...jobs}
+                />
+              )}
+              {view === "workers" && (
+                <WorkersPage tasks={tasks} onNew={newTask} onOpen={(task) => go("tasks", task.id)} />
+              )}
+              {view === "brain" && (
+                <BrainPage item={item} go={go} onClose={close} onError={setError} onInbox={setInbox} />
+              )}
+            </View>
+            <Bar view={view} go={go} needs={needs} />
+          </div>
+          {phone && (
+            <button className="shade" onClick={closeDrawer} tabIndex={out ? 0 : -1} aria-label="Close the drawer" />
+          )}
         </div>
-      </aside>
 
-      <div className="stage">
-        {online === false && (
-          <div className="notice enter" role="alert">
-            <span>Sally isn't answering. Start her on your PC, then try again.</span>
-            <button className="secondary small" onClick={tryAgain}>
-              Try again
-            </button>
-          </div>
-        )}
-        {error && !(online === false && error === OFFLINE) && (
-          <div className="notice bad enter" role="alert">
-            <span>{error}</span>
-            <button className="icon" onClick={() => setError("")} aria-label="Dismiss">
-              <X size={18} />
-            </button>
-          </div>
-        )}
-
-        {view === "chat" && (
-          <ChatPage
-            chat={{ ...chat, startNew }}
-            tasks={tasks || []}
-            jobs={{ ...jobs, item, onOpen: (task) => go("chat", task.id) }}
-            onClose={close}
-            commands={commands}
-            onNewTask={newTask}
-            onHistory={() => setSheet("chats")}
-            onHelp={() => go("help")}
-            onError={setError}
-          />
-        )}
-        {view === "tasks" && (
-          <TasksPage
-            tasks={tasks}
-            item={item}
-            onNew={newTask}
-            onOpen={(task) => go("tasks", task.id)}
-            onClose={close}
-            {...jobs}
-          />
-        )}
-        {view === "workers" && (
-          <WorkersPage tasks={tasks} onNew={newTask} onOpen={(task) => go("tasks", task.id)} />
-        )}
-        {view === "brain" && (
-          <BrainPage item={item} go={go} onClose={close} onError={setError} />
-        )}
-        {view === "memory" && <MemoryPage ask={ask} onError={setError} />}
-        {view === "tools" && <ToolsPage onError={setError} />}
-        {view === "system" && (
-          <SystemPage stats={stats} health={health} online={online} onRefresh={tryAgain} />
-        )}
-        {view === "settings" && <SettingsPage ask={ask} onError={setError} />}
-        {view === "help" && (
-          <HelpPage onError={setError} onTry={tryExample} busy={chat.busy} commands={commands} />
-        )}
+        <SettingsSheet
+          {...settings}
+          setPanel={(panel) => setSettings({ open: true, panel })}
+          onClose={closeSettings}
+          look={look}
+          setLook={setLook}
+          motion={motion}
+          setMotion={setMotion}
+          notice={settings.open && notices}
+          ask={ask}
+          onError={setError}
+          stats={stats}
+          health={health}
+          online={online}
+          onRefresh={reconnect}
+          busy={chat.busy}
+          commands={fromHelp}
+          onTry={(example) => {
+            closeSettings();
+            go("chat");
+            chat.send(example);
+          }}
+        />
+        <NewTaskSheet
+          open={taskSheet}
+          onClose={() => setTaskSheet(false)}
+          userId={userId}
+          channel={chat.channels.find((one) => one.id === chat.channel) || chat.channels[0]}
+          onStarted={(task) => {
+            setTaskSheet(false);
+            go("tasks", isWide() ? task.id : null);
+          }}
+        />
+        <Menu {...menu} onClose={() => setMenu(NO_MENU)} />
+        {askDialog}
+        <Toast word={word} />
       </div>
-
-      <Sheet open={sheet === "chats"} onClose={closeSheet} title="Chats" kind="left">
-        <button className="primary wide" onClick={startNew}>
-          <Plus size={17} aria-hidden="true" /> New chat
-        </button>
-        {chatList}
-      </Sheet>
-
-      <Sheet open={sheet === "more"} onClose={closeSheet} title="More" kind="more">
-        <ul className="more-list">
-          {MORE.map(([key, label, Icon]) => (
-            <li key={key}>
-              <button
-                aria-current={view === key ? "page" : undefined}
-                onClick={() => {
-                  closeSheet();
-                  go(key);
-                }}
-              >
-                <Icon size={20} aria-hidden="true" /> {label}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <fieldset className="look">
-          <legend>Look</legend>
-          {[["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]].map(([key, label]) => (
-            <label key={key}>
-              <input
-                type="radio"
-                name="look"
-                checked={theme === key}
-                onChange={() => setTheme(key)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </fieldset>
-      </Sheet>
-
-      <NewTaskSheet
-        open={sheet === "task"}
-        onClose={closeSheet}
-        userId={userId}
-        onStarted={(task) => {
-          closeSheet();
-          go("tasks", isWide() ? task.id : null);
-        }}
-      />
-      {confirmDialog}
-    </div>
+    </Shell.Provider>
   );
 }
 

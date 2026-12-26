@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { api, when } from "./lib.js";
-import { Empty, Loading, Page } from "./ui.jsx";
+import { Empty, Loading, Panel } from "./ui.jsx";
 
 const pretty = (name) =>
   name.replace(/_/g, " ").replace(/^./, (char) => char.toUpperCase());
@@ -66,7 +66,7 @@ export function MemoryPage({ ask, onError }) {
   };
 
   return (
-    <Page title="Memory" about="What Sally picked up from your chats.">
+    <Panel about="What Sally picked up from your chats.">
       <label className="search">
         <Search size={18} aria-hidden="true" />
         <input
@@ -106,7 +106,7 @@ export function MemoryPage({ ask, onError }) {
           </li>
         ))}
       </ul>
-    </Page>
+    </Panel>
   );
 }
 
@@ -114,7 +114,7 @@ export function ToolsPage({ onError }) {
   const data = useData("/tools", onError);
 
   return (
-    <Page title="Tools" about="What Sally can do exactly, without guessing.">
+    <Panel about="What Sally can do exactly, without guessing.">
       {!data && <Loading rows={5} />}
       <ul className="rows">
         {data?.tools?.map((tool) => (
@@ -132,7 +132,7 @@ export function ToolsPage({ onError }) {
           </li>
         ))}
       </ul>
-    </Page>
+    </Panel>
   );
 }
 
@@ -158,8 +158,7 @@ export function SystemPage({ stats, health, online, onRefresh }) {
   ];
 
   return (
-    <Page
-      title="System"
+    <Panel
       about={online === false ? "Sally isn't answering." : "The PC that Sally runs on."}
       action={
         <button className="secondary" onClick={onRefresh}>
@@ -189,7 +188,7 @@ export function SystemPage({ stats, health, online, onRefresh }) {
           </dl>
         </>
       )}
-    </Page>
+    </Panel>
   );
 }
 
@@ -222,7 +221,7 @@ export function HelpPage({ onError, onTry, busy, commands }) {
   );
 
   return (
-    <Page title="Help" about="Write to Sally the way you'd write to a person. Tap an example to try it.">
+    <Panel about="Write to Sally the way you'd write to a person. Tap an example to try it.">
       {!data && <Loading rows={5} />}
       {data && (
         <>
@@ -279,6 +278,6 @@ export function HelpPage({ onError, onTry, busy, commands }) {
           </section>
         </>
       )}
-    </Page>
+    </Panel>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Lock, Plus, Search } from "lucide-react";
 import { api, post, when } from "./lib.js";
-import { BackButton, Empty, Loading, PageHead, Split } from "./ui.jsx";
+import { BackButton, Empty, Loading, Split, Top } from "./ui.jsx";
 
 const LINK = /\[\[([^[\]|#]+)(?:#[^[\]|]*)?(?:\|([^[\]]*))?\]\]/g;
 const NEW = ":new";
@@ -106,7 +106,7 @@ function NoteForm({ onSaved, onCancel, onError }) {
   );
 }
 
-export function BrainPage({ item, go, onClose, onError }) {
+export function BrainPage({ item, go, onClose, onError, onInbox }) {
   const [data, setData] = useState(null);
   const [query, setQuery] = useState("");
   const [note, setNote] = useState(null);
@@ -171,20 +171,23 @@ export function BrainPage({ item, go, onClose, onError }) {
     }, 150);
   };
 
+  // The dot on the bar follows what's still in the inbox.
+  useEffect(() => {
+    if (data) onInbox(data.inbox.length);
+  }, [data]);
+
   const searching = Boolean(query.trim());
   const inbox = searching ? [] : data?.inbox || [];
   const notes = data?.notes || [];
 
   const list = (
-    <div className="page-in enter">
-      <PageHead
-        title="Brain"
-        action={
-          <button className="primary" onClick={() => go("brain", NEW)}>
-            <Plus size={17} aria-hidden="true" /> New note
-          </button>
-        }
-      />
+    <>
+      <Top title="Brain">
+        <button className="icon" onClick={() => go("brain", NEW)} aria-label="New note" title="New note">
+          <Plus size={22} />
+        </button>
+      </Top>
+      <div className="page-in">
 
       <label className="search">
         <Search size={18} aria-hidden="true" />
@@ -269,7 +272,8 @@ export function BrainPage({ item, go, onClose, onError }) {
             : "No agent has a key yet."}
         </p>
       )}
-    </div>
+      </div>
+    </>
   );
 
   let detail = <Empty title="Choose a note">It opens here, beside the list.</Empty>;

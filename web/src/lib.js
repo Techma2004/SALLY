@@ -111,3 +111,25 @@ export function took(from, to) {
 
 /** Something that happened just now may move. History never does. */
 export const isFresh = (value) => Math.abs(Date.now() - new Date(value)) < 2500;
+
+/** Hands text to the phone's share panel, or copies it where there is none. */
+export async function share(text, say) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+  }
+  await copy(text, say, "Copied, ready to paste anywhere");
+}
+
+export async function copy(text, say, done = "Copied") {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(done);
+  } catch {
+    say("Copying isn't available here");
+  }
+}
