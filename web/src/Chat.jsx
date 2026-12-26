@@ -313,6 +313,7 @@ export function ChatPage({
 }) {
   const scrollRef = useRef(null);
   const logRef = useRef(null);
+  const topRef = useRef(0);
   const [atEnd, setAtEnd] = useState(true);
   const [lifted, setLifted] = useState(null);
   const [sources, setSources] = useState(null);
@@ -341,11 +342,23 @@ export function ChatPage({
     return () => window.clearTimeout(timer);
   }, [lit]);
 
+  // A job card that grows, or the keyboard, moves the end without a scroll.
+  useEffect(() => {
+    if (!window.ResizeObserver || !scrollRef.current) return undefined;
+    const watch = new ResizeObserver(() => stickRef.current && toEnd());
+    watch.observe(scrollRef.current);
+    if (logRef.current) watch.observe(logRef.current);
+    return () => watch.disconnect();
+  }, [chat.turn, messages.length === 0]);
+
   const onScroll = () => {
     const el = scrollRef.current;
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    stickRef.current = near;
-    setAtEnd(near);
+    // Only a move up is the reader's. The page may also just have grown.
+    if (near) stickRef.current = true;
+    else if (el.scrollTop < topRef.current - 2) stickRef.current = false;
+    topRef.current = el.scrollTop;
+    setAtEnd(near || stickRef.current);
   };
 
   const jump = (id) => {
