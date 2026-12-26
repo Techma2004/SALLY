@@ -396,7 +396,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .facts { margin: 0 0 18px; border-top: 1px solid var(--line); }
 .facts div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
 .facts dt { color: var(--muted); }
-.facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- small screens ---------- */
 
@@ -627,4 +627,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 @media (max-width: 640px) {
   .tabs { justify-content: flex-start; overflow-x: auto; }
   .tab { flex: 1 0 auto; padding: 7px 10px; }
+  .slash { max-height: 40dvh; overflow-y: auto; }
+  .page { overflow-wrap: break-word; }
+  .task .link { min-height: 36px; }
 }

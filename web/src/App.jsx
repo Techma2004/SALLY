@@ -20,6 +20,10 @@ const USER_KEY = "sally-web-user-id";
 const CLEANUP_KEY = "sally-legacy-cache-cleaned-v1";
 const REFRESH_MS = 30000;
 
+// A phone keyboard has no Shift + Enter. There Enter starts a new line, so
+// "/task" can take one job per line, and the round button sends.
+const TOUCH = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 const STARTERS = [
   "What time is it?",
   "How is my machine doing?",
@@ -860,7 +864,8 @@ function App() {
     } finally {
       abortRef.current = null;
       setBusy(false);
-      textareaRef.current?.focus();
+      // On a phone this would open the keyboard over the answer.
+      if (!TOUCH) textareaRef.current?.focus();
 
       loadConversations()
         .then((list) => {
@@ -1252,6 +1257,7 @@ function App() {
 
                   if (
                     event.key === "Enter" &&
+                    !TOUCH &&
                     !event.shiftKey &&
                     !event.nativeEvent.isComposing
                   ) {
