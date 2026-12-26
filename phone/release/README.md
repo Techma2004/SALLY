@@ -10,8 +10,10 @@ over the app when both were signed with the same key.
    Windows). It's the same as `make-key.sh` in this folder.
 
    ```sh
-   MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 18250 -subj "/CN=Sally" -keyout sally-signing.pem -out cert.pem && cat cert.pem >> sally-signing.pem && rm cert.pem
+   MSYS_NO_PATHCONV=1 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 18250 -subj "/CN=Sally" -keyout sally-signing.pem -out cert.pem && cat cert.pem >> sally-signing.pem && rm cert.pem
    ```
+
+   It makes one short file, about 15 lines: the private key and its certificate.
 
 2. Keep two copies of `sally-signing.pem` before you go on: one as a file in
    your password manager, and one on a USB stick that you put away. If both are
@@ -25,6 +27,15 @@ over the app when both were signed with the same key.
    `sally-signing.pem` in a text editor and paste all of it as the value.
 7. Copy something else, so the key leaves your clipboard, and delete the file
    from the folder.
+
+### With only an Android phone
+
+Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid, run
+`pkg install openssl-tool`, then the same command as in step 1.
+`cat sally-signing.pem` shows the key. Hold a finger on it to select and copy
+everything, from the first `-----BEGIN` line to the last `-----END` line. Do
+steps 2 to 6 in the phone's browser, with **Desktop site** on. When the secret
+is saved and you have your two copies, run `rm sally-signing.pem`.
 
 Never send the key in a chat or a mail, and never add it to the repository.
 
