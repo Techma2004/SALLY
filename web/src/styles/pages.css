@@ -155,3 +155,24 @@
 .fact span { color: var(--muted); overflow-wrap: anywhere; }
 .inside { margin-top: 8px; border-bottom: 1px solid var(--line); }
 .inside summary { padding: 12px 0; font-weight: 500; cursor: pointer; }
+
+/* The value beside a row of settings. */
+.value { flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; color: var(--muted); font-style: normal; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- token use ---------- */
+
+.spans { display: flex; gap: 6px; margin-top: 14px; }
+.spans button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 15px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.spans [aria-pressed="true"] { color: var(--accent); font-weight: 600; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.big-count { margin-top: 22px; color: var(--muted); }
+.big-count strong { color: var(--text); font: 600 40px/1 var(--sign); }
+.big-count + .facts { margin-top: 14px; }
+.days { margin: 26px 0 0; }
+.days figcaption, .days p { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
+.days figcaption strong { color: var(--text); font-size: 16px; font-weight: 600; }
+.days > div { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin: 10px 0 6px; border-bottom: 1px solid var(--line); }
+.days i { flex: 1; min-width: 0; background: var(--accent); border-radius: 3px 3px 0 0; }
+.share { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin-top: 12px; }
+.share span { overflow-wrap: anywhere; }
+.share strong { font-weight: 600; }
+.share i { grid-column: 1 / -1; height: 5px; background: var(--accent); border-radius: 3px; transform-origin: left; }

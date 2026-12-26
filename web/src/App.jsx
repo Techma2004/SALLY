@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
+import { BarChart3, FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
 import { BrainPage } from "./Brain.jsx";
 import { ChatPage } from "./Chat.jsx";
 import { MikaSheet } from "./Connect.jsx";
@@ -11,7 +11,8 @@ import { OFFLINE, TOUCH, api, getUserId, isWide, post, share } from "./lib.js";
 import { LOOKS, useKeyboard, useLook, useMedia } from "./look.js";
 import { useDrag, useMotion } from "./motion.js";
 import { PHONE } from "./phone.js";
-import { Menu, Shell, Toast, useAsk } from "./ui.jsx";
+import { ChatUsage } from "./PhoneSettings.jsx";
+import { Menu, Sheet, Shell, Toast, useAsk } from "./ui.jsx";
 import { useChat } from "./useChat.js";
 import { usePlace } from "./usePlace.js";
 import { listWorkers, usual } from "./workers.js";
@@ -93,6 +94,7 @@ function App() {
   const [model, setModel] = useState(null);
   const [settings, setSettings] = useState({ open: false, panel: "" });
   const [menu, setMenu] = useState(NO_MENU);
+  const [counting, setCounting] = useState(null);
   const [finding, setFinding] = useState(false);
   const [word, setWord] = useState(null);
   const [error, setError] = useState("");
@@ -295,6 +297,7 @@ function App() {
             if (title) chat.change(entry.id, { title }).catch(fail);
           },
         },
+        PHONE && { label: "Token use", Icon: BarChart3, run: () => setCounting(entry) },
         open && { label: "Find in chat", Icon: Search, run: () => setFinding(true) },
         others && {
           label: "Move to a channel",
@@ -542,6 +545,11 @@ function App() {
           )}
         </div>
 
+        {PHONE && (
+          <Sheet open={Boolean(counting)} onClose={() => setCounting(null)} title="Token use of this chat" done="Done">
+            {counting && <ChatUsage id={counting.id} onError={setError} />}
+          </Sheet>
+        )}
         <SettingsSheet
           {...settings}
           setPanel={(panel) => setSettings({ open: true, panel })}

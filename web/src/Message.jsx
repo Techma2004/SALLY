@@ -274,12 +274,16 @@ export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSou
 
 /* ---------- one message ---------- */
 
+// How the phone's core marks a thing that Sally just remembered.
+const KEPT = "remembered: ";
+
 export function Message({
   item, quoted, newest, lit, onLift, onReact, onAgain, onJump, onSources, tasks, jobs, say,
 }) {
   const ref = useRef(null);
   const [copied, setCopied] = useState(false);
   const mine = item.role === "user";
+  const looked = (item.used || []).filter((one) => !one.startsWith(KEPT));
   const lift = (el = ref.current) => onLift({ item, from: el.getBoundingClientRect() });
   const hold = useHold(lift);
 
@@ -346,7 +350,14 @@ export function Message({
       <div className={lit ? "text lit" : "text"} ref={ref} {...hold}>
         {item.using && <p className="using" role="status">Looking in {item.using}</p>}
         <Rich text={item.content} streaming={item.streaming} />
-        {item.used?.length > 0 && <p className="used">Looked in {item.used.join(", ")}</p>}
+        {item.used?.length > 0 && (
+          <p className="used">
+            {[
+              looked.length > 0 && `Looked in ${looked.join(", ")}`,
+              ...item.used.filter((one) => one.startsWith(KEPT)).map((one) => `Remembered: ${one.slice(KEPT.length)}`),
+            ].filter(Boolean).join(". ")}
+          </p>
+        )}
         {reaction}
       </div>
 

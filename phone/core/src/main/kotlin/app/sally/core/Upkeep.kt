@@ -78,7 +78,7 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
     }
 
     internal companion object {
-        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps", "skills", "plugins")
+        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps", "skills", "plugins", "facts", "wishes")
         private val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
 
         /** Only ever add to the end. */
@@ -141,6 +141,16 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             );
             ALTER TABLE jobs ADD COLUMN call TEXT;
             ALTER TABLE messages ADD COLUMN used TEXT
+            """,
+            // What each answer cost in tokens, and what you told Sally to remember.
+            """
+            CREATE TABLE usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, chat_id TEXT, host TEXT NOT NULL, model TEXT NOT NULL,
+                sent INTEGER NOT NULL, got INTEGER NOT NULL, cached INTEGER NOT NULL, guessed INTEGER NOT NULL, parts TEXT
+            );
+            CREATE INDEX usage_by_day ON usage (day);
+            CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE wishes (key TEXT PRIMARY KEY, value TEXT NOT NULL)
             """,
         )
     }

@@ -139,7 +139,7 @@ class ConnectionsTest {
         add(server())
         service.script = { listOf(StandInModel.text("Hi"), "[DONE]") }
         say("Good morning")
-        assertEquals(listOf("react_to_message", "look_for_tools"), toolNames(service.asked.last()))
+        assertEquals(listOf("react_to_message", "remember", "look_for_tools"), toolNames(service.asked.last()))
         var round = 0
         service.script = { request ->
             if (round++ == 0) listOf(StandInModel.use("look_for_tools", json("need" to "search the handbook")), "[DONE]")
@@ -162,7 +162,7 @@ class ConnectionsTest {
         ask("PATCH", "/connections/$id", "on" to false)
         service.script = { listOf(StandInModel.text("Hi"), "[DONE]") }
         say("Read a handbook page")
-        assertEquals(listOf("react_to_message"), toolNames(service.asked.last()))
+        assertEquals(listOf("react_to_message", "remember"), toolNames(service.asked.last()))
         ask("DELETE", "/connections/$id")
         assertEquals(0, ask("GET", "/connections").getJSONArray("servers").length())
     }

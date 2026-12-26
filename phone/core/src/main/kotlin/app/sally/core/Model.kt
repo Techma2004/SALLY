@@ -31,7 +31,14 @@ class Model(private val address: String, private val name: String, private val k
         val text: String, val jobs: List<String>, val wants: List<Int>, val reaction: String?, val stopped: Boolean,
         /** Everything it asked for, and the message to send back with the answers. */
         val uses: List<Use> = emptyList(), val raw: JSONObject? = null,
-    )
+        /** Facts to remember about you. */
+        val facts: List<String> = emptyList(),
+    ) {
+        var usage: Usage? = null
+    }
+
+    /** Tokens of one request. [guessed]: the service didn't say, so it's counted from the letters. */
+    class Usage(val sent: Int, val got: Int, val cached: Int, val guessed: Boolean)
 
     /** What the model may ask of Sally. Neither does anything by itself. */
     enum class Tool(val called: String, val field: String, val spec: String) {
@@ -56,6 +63,13 @@ class Model(private val address: String, private val name: String, private val k
             "description":"Put one emoji on the user's last message, as people do in a chat. Use it now and then, when it fits. Always write your answer as well.",
             "parameters":{"type":"object","properties":{"emoji":{"type":"string","description":"One emoji."}},
             "required":["emoji"]}}}""",
+        ),
+        KEEP(
+            "remember", "fact",
+            """{"type":"function","function":{"name":"remember",
+            "description":"Remember one lasting fact or wish of the user, only when they ask you to remember it.",
+            "parameters":{"type":"object","properties":{"fact":{"type":"string","description":"One short sentence about the user, complete by itself."}},
+            "required":["fact"]}}}""",
         ),
         OPEN(
             "open_skill", "skill",
@@ -84,12 +98,15 @@ class Model(private val address: String, private val name: String, private val k
     }
 
     fun talk(
-        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false }, onText: (String) -> Unit,
+        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false }, counting: Boolean = true,
+        onText: (String) -> Unit,
     ): Reply {
         val body = json(
             "model" to name, "stream" to true,
             "messages" to list(turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }),
         )
+        // Without this most services don't say what an answer cost.
+        if (counting) body.put("stream_options", json("include_usage" to true))
         val known = tools.map { JSONObject(it.spec) } + offers.map {
             json("type" to "function", "function" to json("name" to it.name, "description" to it.about, "parameters" to it.schema))
         }
@@ -97,28 +114,36 @@ class Model(private val address: String, private val name: String, private val k
 
         return open("chat/completions", body) { line ->
             val wrongKey = line.responseCode == 400 && badKey(line)
-            if (line.responseCode == 400 && known.isNotEmpty() && !wrongKey && turns.none { it.raw != null }) {
+            if (line.responseCode in setOf(400, 422) && counting && !wrongKey) {
+                // It may not know that wish. Ask again without it.
+                line.disconnect()
+                return@open talk(turns, tools, offers, stopped, counting = false, onText = onText)
+            }
+            if (line.responseCode in setOf(400, 422) && known.isNotEmpty() && !wrongKey && turns.none { it.raw != null }) {
                 // Some models can't use tools. They can still talk.
                 line.disconnect()
-                return@open talk(turns, emptySet(), emptyList(), stopped, onText)
+                return@open talk(turns, emptySet(), emptyList(), stopped, counting = false, onText = onText)
             }
             if (line.responseCode != 200) throw trouble(if (wrongKey) 401 else line.responseCode)
-            if (line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
+            val reply = if (line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
+            // About four letters to a token.
+            if (reply.usage == null) reply.usage = Usage(body.toString().length / 4, (reply.text.length + (reply.raw?.toString()?.length ?: 0)) / 4, 0, guessed = true)
+            reply
         }
     }
 
     /** A service that ignores "stream" sends one plain answer. */
     private fun whole(line: HttpURLConnection, tools: Set<Tool>, offers: List<Offer>, onText: (String) -> Unit): Reply {
-        val message = runCatching {
-            JSONObject(line.inputStream.readBytes().decodeToString()).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-        }.getOrElse { throw ModelTrouble(ODD) }
+        val answer = runCatching { JSONObject(line.inputStream.readBytes().decodeToString()) }.getOrElse { throw ModelTrouble(ODD) }
+        val message = runCatching { answer.getJSONArray("choices").getJSONObject(0).getJSONObject("message") }.getOrElse { throw ModelTrouble(ODD) }
         val text = withoutThoughts(message.text("content").orEmpty()).trim()
         if (text.isNotEmpty()) onText(text)
-        return reply(text, tools, offers, message.optJSONArray("tool_calls")?.objects().orEmpty(), message.text("reasoning_content"))
+        return reply(text, tools, offers, message.optJSONArray("tool_calls")?.objects().orEmpty(), message.text("reasoning_content")).also { it.usage = usage(answer) }
     }
 
     private fun stream(line: HttpURLConnection, tools: Set<Tool>, offers: List<Offer>, stopped: () -> Boolean, onText: (String) -> Unit): Reply {
         val said = StringBuilder()
+        var cost: Usage? = null
         var shown = 0
         val calls = sortedMapOf<Int, JSONObject>()
         val thoughts = StringBuilder()
@@ -136,6 +161,7 @@ class Model(private val address: String, private val name: String, private val k
                 }
                 val part = runCatching { JSONObject(data) }.getOrNull() ?: continue
                 if (part.has("error") && !part.isNull("error")) throw ModelTrouble("The model service stopped with an error. Try again.")
+                usage(part)?.let { cost = it } // It's a running total, so the last one counts.
                 val choice = part.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 if (choice.text("finish_reason") != null) ended = true
                 val delta = choice.optJSONObject("delta") ?: continue
@@ -162,7 +188,16 @@ class Model(private val address: String, private val name: String, private val k
         val text = withoutThoughts(said.toString()).trim()
         // A job from half an answer may be half a job.
         if (!ended && text.isEmpty()) throw ModelTrouble("The connection to the model dropped. Try again.")
-        return reply(text, tools, offers, if (ended) calls.values.toList() else emptyList(), thoughts.toString().ifEmpty { null })
+        return reply(text, tools, offers, if (ended) calls.values.toList() else emptyList(), thoughts.toString().ifEmpty { null }).also { it.usage = cost }
+    }
+
+    private fun usage(part: JSONObject): Usage? {
+        val said = part.optJSONObject("usage") ?: return null
+        val sent = said.optInt("prompt_tokens")
+        // Thinking counts too. Some services only add it to the total.
+        val got = maxOf(said.optInt("completion_tokens"), said.optInt("total_tokens") - sent)
+        if (sent + got == 0) return null
+        return Usage(sent, got, said.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens") ?: said.optInt("prompt_cache_hit_tokens"), guessed = false)
     }
 
     /** A call that wasn't offered counts for nothing, whatever the model was told to do. */
@@ -180,7 +215,7 @@ class Model(private val address: String, private val name: String, private val k
             .mapNotNull { it.details?.text(tool.field)?.trim()?.takeIf(String::isNotEmpty) }.distinct().take(3)
         val raw = if (real.isEmpty()) null else json("role" to "assistant", "content" to text.ifEmpty { null }, "tool_calls" to list(real))
         thoughts?.let { raw?.put("reasoning_content", it) }
-        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, of(Tool.REACT).firstOrNull(::isEmoji), stopped = false, uses, raw)
+        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, of(Tool.REACT).firstOrNull(::isEmoji), stopped = false, uses, raw, of(Tool.KEEP))
     }
 
     /** Some models write their thinking into the answer, between these marks. */

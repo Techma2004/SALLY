@@ -232,3 +232,5 @@
 .emoji-groups button { flex: 1 0 40px; font-size: 21px; }
 .using, .used { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
 .used { margin: 10px 0 0; }
+
+.earlier { display: block; margin: 4px auto 14px; }

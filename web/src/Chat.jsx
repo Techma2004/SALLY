@@ -313,6 +313,8 @@ function FindBar({ root, messages, onClose }) {
 
 /* ---------- the screen ---------- */
 
+const MOST_DRAWN = 50;
+
 export function ChatPage({
   chat, tasks, jobs, onClose, commands, onNew, onNewTask, onHelp, onMenu, onTitle, finding,
   onStopFinding, onError, say,
@@ -321,6 +323,7 @@ export function ChatPage({
   const logRef = useRef(null);
   const topRef = useRef(0);
   const handRef = useRef(0);
+  const [all, setAll] = useState(null);
   const [atEnd, setAtEnd] = useState(true);
   const [moving, setMoving] = useState(false);
   const restRef = useRef(0);
@@ -382,7 +385,15 @@ export function ChatPage({
 
   const jump = (id) => {
     const el = logRef.current?.querySelector(`[data-message="${id}"]`);
-    if (!el) return;
+    if (!el) {
+      // It's among the earlier ones, so draw those first.
+      if (messages.length > shown.length && byId.has(id)) {
+        setAll(chat.id);
+        window.setTimeout(() => logRef.current?.querySelector(`[data-message="${id}"]`)?.scrollIntoView?.({ block: "center" }), 80);
+        setLit(id);
+      }
+      return;
+    }
     stickRef.current = false;
     el.scrollIntoView?.({ block: "center", behavior: moves() ? "smooth" : "auto" });
     setLit(id);
@@ -397,6 +408,8 @@ export function ChatPage({
   const blank = messages.length === 0 && !busy;
   const newest = messages.at(-1);
   const byId = new Map(messages.map((item) => [item.id, item]));
+  // A long chat draws only its end at first, which opens and types much faster.
+  const shown = finding || all === chat.id || messages.length <= MOST_DRAWN + 10 ? messages : messages.slice(-MOST_DRAWN);
 
   const list = (
     <div className="chat">
@@ -455,7 +468,12 @@ export function ChatPage({
             aria-live="polite"
             aria-label="Conversation"
           >
-            {messages.map((item, at) => (
+            {messages.length > shown.length && (
+              <button className="quiet earlier" onClick={() => setAll(chat.id)}>
+                Show {messages.length - shown.length} earlier messages
+              </button>
+            )}
+            {shown.map((item) => (
               <Message
                 key={item.key ?? item.id}
                 item={item}
@@ -472,7 +490,7 @@ export function ChatPage({
                 // A job's message would start its jobs a second time.
                 onAgain={
                   item === newest && !busy && typeof item.id === "number" &&
-                  !/^\s*\/tasks?\b/i.test(messages[at - 1]?.content || "")
+                  !/^\s*\/tasks?\b/i.test(messages.at(-2)?.content || "")
                     ? chat.tryAgain
                     : null
                 }

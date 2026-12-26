@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, BookOpen, Brain, Cable, ChevronRight, CircleHelp, Download, FileDown, Gauge, Search, SlidersHorizontal,
-  Smartphone, Sparkles, Wrench,
+  ArrowLeft, BookOpen, Brain, Cable, BarChart3, ChevronRight, CircleHelp, Download, FileDown, Gauge, Info,
+  MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Wrench,
 } from "lucide-react";
 import { api, post } from "./lib.js";
 import { LOOKS } from "./look.js";
@@ -10,18 +10,33 @@ import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
 import { BackupPage, UpdatePage } from "./PhonePages.jsx";
+import { AboutPage, AskingPage, RememberPage, StylePage, UsagePage, short } from "./PhoneSettings.jsx";
 import { SkillsPage } from "./SkillsPage.jsx";
 import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
 
 const HELP = ["help", "Help", CircleHelp, "Examples, commands and tips"];
-const PHONE_PAGES = [
-  ["model", "Sally's model", Sparkles, "What she chats with, and your key for it"],
-  ["connections", "Connections", Cable, "Services and MCP servers that Sally can use"],
-  ["skills", "Skills and plugins", BookOpen, "Teach Sally how you want things done"],
-  ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
-  ["backup", "Backup", FileDown, "Save your chats and jobs to a file"],
-  HELP,
+const PHONE_GROUPS = [
+  ["Sally", [
+    ["model", "Sally's model", Sparkles, "Service, key and model she chats with"],
+    ["usage", "Token use", BarChart3, "What her answers cost, by day and model"],
+    ["style", "Style and language", MessageCircleHeart, "Persona, tone and the language of her answers"],
+    ["remember", "Memory", Brain, "What she knows about you in every chat"],
+  ]],
+  ["What she can use", [
+    ["mika", "Mika", Smartphone, "The agent on this phone"],
+    ["connections", "Connections", Cable, "Services and MCP servers"],
+    ["skills", "Skills and plugins", BookOpen, "How you want things done"],
+    ["asking", "Asking first", ShieldCheck, "Permissions: what waits for your button"],
+  ]],
+  ["This app", [
+    ["look", "Look and motion", Palette, "Light, dark, blue-green, animations"],
+    ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
+    ["backup", "Backup", FileDown, "Save your chats and jobs to a file, or bring them back"],
+    HELP,
+    ["about", "About Sally", Info, "Version, source and licences"],
+  ]],
 ];
+const PHONE_PAGES = PHONE_GROUPS.flatMap(([, pages]) => pages);
 const PC_PAGES = [
   ["memory", "Memory", Brain, "What Sally remembers about you"],
   ["tools", "Tools", Wrench, "What she can do exactly"],
@@ -193,7 +208,7 @@ function useSettings({ open, ask, onError }) {
   return { data, draft, setDraft, note, saving, restarting, changes, save, restart };
 }
 
-function Row({ Icon, title, hint, onClick }) {
+function Row({ Icon, title, hint, value, onClick }) {
   return (
     <li>
       <button className="line" onClick={onClick}>
@@ -202,6 +217,7 @@ function Row({ Icon, title, hint, onClick }) {
           <strong>{title}</strong>
           {hint && <small>{hint}</small>}
         </span>
+        {value && <em className="value">{value}</em>}
         <ChevronRight size={18} aria-hidden="true" />
       </button>
     </li>
@@ -228,7 +244,14 @@ export function SettingsSheet({
   const page = PAGES.find(([key]) => key === panel);
   const title = group?.name || page?.[1] || "Settings";
 
+  // The values beside the rows, read again each time you come back to the list.
+  const [sums, setSums] = useState(null);
+  useEffect(() => {
+    if (open && PHONE && !panel) api("/settings").then(setSums, () => {});
+  }, [open, panel]);
+
   const show = (next) => {
+    if (next === "mika") return onMika();
     setDeep(true);
     setPanel(next);
   };
@@ -250,6 +273,81 @@ export function SettingsSheet({
         ),
       ]
     : [];
+
+  const looks = (
+    <>
+      <fieldset className="looks">
+        <legend>Look</legend>
+        {LOOKS.map(([key, label]) => (
+          <label key={key}>
+            <input
+              type="radio"
+              name="look"
+              checked={look === key}
+              onChange={() => setLook(key)}
+            />
+            <i data-look={key} aria-hidden="true">
+              <b />
+              <b />
+            </i>
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset className="lines picks">
+        <legend>Motion</legend>
+        {MOTIONS.map(([key, label, hint]) => (
+          <label className="line" key={key}>
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+            <input
+              type="radio"
+              name="motion"
+              checked={motion === key}
+              onChange={() => setMotion(key)}
+            />
+          </label>
+        ))}
+      </fieldset>
+    </>
+  );
+
+  const values = {
+    model: model?.connected ? model.name : "Not set",
+    mika: mika?.connected ? "Connected" : "Not connected",
+    look: LOOKS.find(([key]) => key === look)?.[1],
+    updates: health?.version,
+    ...(sums && {
+      usage: sums.tokens ? `${short(sums.tokens)} this week` : "None yet",
+      style: sums.style,
+      remember: sums.facts ? `${sums.facts} ${sums.facts === 1 ? "thing" : "things"}` : "Empty",
+      connections: sums.connections ? String(sums.connections) : "None",
+      skills: sums.skills ? String(sums.skills) : "None",
+      asking: sums.always_ask ? "Every time" : "Risky steps",
+    }),
+  };
+
+  const phoneHome = (
+    <>
+      {PHONE_GROUPS.map(([name, pages]) => (
+        <section key={name}>
+          <h3>{name}</h3>
+          <ul className="lines">
+            {pages.map(([key, title, Icon]) => (
+              <Row key={key} Icon={Icon} title={title} value={values[key]} onClick={() => show(key)} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="muted foot">
+        Your chats, jobs and notes are kept on this phone only. Removing the app removes them too,
+        so save a copy first.
+      </p>
+    </>
+  );
 
   const home = (
     <div className="panel">
@@ -273,87 +371,35 @@ export function SettingsSheet({
             ))}
           </ul>
         </>
-      ) : (
+      ) : PHONE ? phoneHome : (
         <>
-          <fieldset className="looks">
-            <legend>Look</legend>
-            {LOOKS.map(([key, label]) => (
-              <label key={key}>
-                <input
-                  type="radio"
-                  name="look"
-                  checked={look === key}
-                  onChange={() => setLook(key)}
-                />
-                <i data-look={key} aria-hidden="true">
-                  <b />
-                  <b />
-                </i>
-                <span>{label}</span>
-              </label>
-            ))}
-          </fieldset>
-
-          <fieldset className="lines picks">
-            <legend>Motion</legend>
-            {MOTIONS.map(([key, label, hint]) => (
-              <label className="line" key={key}>
-                <span>
-                  <strong>{label}</strong>
-                  <small>{hint}</small>
-                </span>
-                <input
-                  type="radio"
-                  name="motion"
-                  checked={motion === key}
-                  onChange={() => setMotion(key)}
-                />
-              </label>
-            ))}
-          </fieldset>
+          {looks}
 
           <h3>Sally</h3>
           <ul className="lines">
-            {PHONE && (
-              <Row
-                Icon={Smartphone}
-                title="Mika"
-                hint={mika?.connected ? "Connected on this phone" : "Not connected yet"}
-                onClick={onMika}
-              />
-            )}
             {PAGES.map(([key, name, Icon, hint]) => (
               <Row
                 key={key}
                 Icon={Icon}
                 title={name}
-                hint={key === "model" && model?.connected ? `${model.name} at ${model.host}` : hint}
+                hint={hint}
                 onClick={() => show(key)}
               />
             ))}
           </ul>
 
-          {PHONE ? (
-            <p className="muted foot">
-              Sally {health?.version}. Your chats, jobs and notes are kept on this phone only.
-              Removing the app removes them too, so save a copy first.
-            </p>
-          ) : (
-            <>
-              <h3>On your PC</h3>
-              {!data && <Loading rows={3} />}
-              <ul className="lines">
-                {groups.map((one) => (
-                  <Row
-                    key={one.name}
-                    title={one.name}
-                    hint={one.fields.map((field) => field.label).join(", ")}
-                    onClick={() => show(`group:${one.name}`)}
-                  />
-                ))}
-              </ul>
-            </>
-          )}
+          <h3>On your PC</h3>
+          {!data && <Loading rows={3} />}
+          <ul className="lines">
+            {groups.map((one) => (
+              <Row
+                key={one.name}
+                title={one.name}
+                hint={one.fields.map((field) => field.label).join(", ")}
+                onClick={() => show(`group:${one.name}`)}
+              />
+            ))}
+          </ul>
           {data && (
             <p className="muted foot">
               These are kept in the .env file on your PC. For safety, some can&rsquo;t be changed
@@ -407,6 +453,12 @@ export function SettingsSheet({
           <SystemPage stats={stats} health={health} online={online} onRefresh={onRefresh} />
         )}
         {panel === "model" && <ModelPage model={model} onChange={onModel} ask={ask} />}
+        {panel === "usage" && <UsagePage onError={onError} />}
+        {panel === "style" && <StylePage onError={onError} />}
+        {panel === "remember" && <RememberPage onError={onError} />}
+        {panel === "asking" && <AskingPage onError={onError} />}
+        {panel === "look" && <div className="panel">{looks}</div>}
+        {panel === "about" && <AboutPage health={health} />}
         {panel === "connections" && <ConnectionsPage model={model} ask={ask} onError={onError} />}
         {panel === "skills" && <SkillsPage model={model} ask={ask} onError={onError} />}
         {panel === "updates" && <UpdatePage onError={onError} />}

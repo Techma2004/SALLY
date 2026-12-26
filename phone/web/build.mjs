@@ -23,6 +23,8 @@ await build({
       react: resolve(web, "node_modules/react"),
     },
   },
+  // The emoji list as text is quicker to start with than as code.
+  json: { stringify: true },
   build: {
     outDir: resolve(process.argv[2] || resolve(here, "../android/app/src/main/assets/web")),
     emptyOutDir: true,

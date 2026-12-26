@@ -36,6 +36,8 @@ class Jobs(
         goal: String, worker: String, channel: String, conversationId: String? = null, messageId: Long? = null,
         /** Written by the model, near text that isn't yours, so you see its words before it starts. */
         checkWords: Boolean = false,
+        /** Your wish in Settings: ask before every job. */
+        alwaysAsk: Boolean = false,
     ): JSONObject {
         val text = goal.trim().take(MAX_GOAL).ifEmpty { throw Problem("Write what the job is first.") }
         if (worker !in LABELS) throw Problem("Sally doesn't know that worker.")
@@ -44,7 +46,7 @@ class Jobs(
         val risks = Gate.risks(text).let { found ->
             // Practice changes nothing, so it only asks where there's something to show.
             if (worker == PRACTICE) found - Gate.Risk.UNSURE
-            else if (checkWords && found.isEmpty()) listOf(Gate.Risk.UNSURE)
+            else if ((checkWords || alwaysAsk) && found.isEmpty()) listOf(Gate.Risk.UNSURE)
             else found
         }
         val ask = if (risks.isEmpty()) null else Ask(
@@ -54,6 +56,7 @@ class Jobs(
             quote = text,
             effect = if (worker == PRACTICE) "This is practice, so nothing will really happen."
             else if (checkWords) (risks - Gate.Risk.UNSURE).joinToString("") { it.effect + " " } + "Sally wrote this job, so check its words first."
+            else if (alwaysAsk && Gate.risks(text).isEmpty()) "It only looks something up. You chose to be asked every time."
             else risks.joinToString(" ") { it.effect },
         )
 

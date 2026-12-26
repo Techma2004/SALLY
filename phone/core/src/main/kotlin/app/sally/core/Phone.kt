@@ -31,6 +31,7 @@ class Phone(
     private val connections = Connections(db, vault)
     private val skills = Skills(db, project)
     private val plugins = Plugins(db, skills, connections, project)
+    private val habits = Habits(db)
     val jobs = Jobs(
         db, ::mika, clock,
         use = { call -> connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments")) },
@@ -86,6 +87,21 @@ class Phone(
             }
 
             "model" -> return modelPage(method, id, data)
+            "settings" -> return habits.page().let { mine ->
+                val week = habits.usage(7).getJSONObject("total")
+                json(
+                    "tokens" to week.getLong("sent") + week.getLong("got"), "facts" to mine.getJSONArray("facts").length(),
+                    "style" to listOfNotNull(mine.text("language"), "Your own".takeIf { mine.text("manner") != null }).joinToString(", ").ifEmpty { "Default" },
+                    "always_ask" to habits.alwaysAsk, "connections" to connections.names().size, "skills" to skills.names().size,
+                )
+            }
+            "habits" -> return when {
+                id == "facts" && method == "DELETE" -> habits.forget(action!!.toLong()).let { habits.page() }
+                id == "facts" -> habits.remember(data.text("text").orEmpty()).let { habits.page() }
+                method == "PUT" -> habits.change(data)
+                else -> habits.page()
+            }
+            "usage" -> return if (id == null) habits.usage(query["days"]?.toIntOrNull() ?: 7) else habits.usage(id)
             "skills" -> return when {
                 id == "look" -> plugins.look(data.text("link").orEmpty())
                 id == "install" -> plugins.install(data.text("link").orEmpty(), data.text("mark").orEmpty())
@@ -138,7 +154,7 @@ class Phone(
             "tasks" -> return when {
                 id == null && method == "POST" -> jobs.add(
                     data.getString("goal"), data.text("worker") ?: worker(), store.channel(data.text("channel")),
-                    data.text("conversation_id"), data.long("message_id"),
+                    data.text("conversation_id"), data.long("message_id"), alwaysAsk = habits.alwaysAsk,
                 )
                 id == null -> json("tasks" to list(jobs.all()))
                 id == "check" -> ok.also { jobs.lookNow() }
@@ -217,7 +233,7 @@ class Phone(
                 model != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
-                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names())
+                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names(), habits.manner, habits.language, habits.remembered())
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
                     val onText = { text: String ->
@@ -225,7 +241,7 @@ class Phone(
                         send(json("type" to "token", "text" to text))
                     }
                     val before = all.dropLast(1).lastOrNull { it.text("role") == "user" }?.text("content").orEmpty()
-                    thought = think(model, context, "$message $before", stopped, onText) {
+                    thought = think(model, chatId, context, "$message $before", stopped, onText) {
                         start()
                         send(json("type" to "using", "text" to it))
                     }
@@ -268,10 +284,10 @@ class Phone(
         val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = thought?.used.orEmpty())
         reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
-        goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId) }
+        goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId, alwaysAsk = habits.alwaysAsk) }
         // The model only proposes. It starts by itself only when it looks
         // something up and nothing but your own words was near it.
-        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.strange == true || strange(it, message)) }
+        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.strange == true || strange(it, message), alwaysAsk = habits.alwaysAsk) }
         thought?.asked?.forEach { (tool, details) -> jobs.addCall(tool, details, channel, chatId, answerId) }
 
         send(
@@ -296,7 +312,7 @@ class Phone(
      * reading runs here. Everything else becomes a card that waits for you.
      */
     private fun think(
-        model: Model, context: Talk.Context, words: String, stopped: () -> Boolean, onText: (String) -> Unit, using: (String) -> Unit,
+        model: Model, chatId: String, context: Talk.Context, words: String, stopped: () -> Boolean, onText: (String) -> Unit, using: (String) -> Unit,
     ): Thought {
         // With one of Mika's results in view, the model gets no tools at all.
         val alone = context.tools.isEmpty()
@@ -315,7 +331,9 @@ class Phone(
                 tools = emptyList()
             }
             val offers = tools.map { Model.Offer(it.id, "${it.serverName}: ${it.about.take(300)}", Mcp.simple(it.schema)) }
-            val reply = model.talk(turns, own, offers, stopped, onText)
+            val reply = model.talk(turns, own, offers, stopped, onText = onText)
+            reply.usage?.let { habits.spent(chatId, Model.host(store.setting(ADDRESS).orEmpty()), store.setting(MODEL).orEmpty(), it, parts(turns, own, offers)) }
+            for (fact in reply.facts) if (seen == null && runCatching { habits.remember(fact) }.getOrDefault(false)) used += "$REMEMBERED$fact"
             reaction = reaction ?: reply.reaction
             jobs += reply.jobs
             val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null)
@@ -339,10 +357,11 @@ class Phone(
                         if (text != null) used += "the skill $name"
                         text?.take(MOST_SKILL) ?: "There is no skill with that name."
                     }
+                    use.name == Model.Tool.KEEP.called -> (if (seen == null) "Remembered." else "Not now.").also { looked = reply.text.isEmpty() }
                     tool == null -> "The app showed this to the user. Nothing has been done yet."
                     use.details == null -> "Those details weren't valid JSON. Nothing was done.".also { looked = true }
                     // One service's words mustn't send anything to another by themselves.
-                    !tool.reads || (seen != null && seen != tool.server) -> {
+                    !tool.reads || habits.alwaysAsk || (seen != null && seen != tool.server) -> {
                         if (asked.size < 3) asked += tool to use.details
                         "It waits for the user, who sees it with a button to allow it. It has NOT run."
                     }
@@ -368,10 +387,17 @@ class Phone(
             turns += Model.Turn("assistant", "", reply.raw)
             answers.forEach { (use, text) -> turns += Model.Turn("tool", "", json("role" to "tool", "tool_call_id" to use.id, "content" to text)) }
             tools = more
-            own = own - Model.Tool.REACT
+            own = own - Model.Tool.REACT - Model.Tool.KEEP
         }
         error("The last round always returns")
     }
+
+    /** Roughly how many letters each kind of text takes up in one request. */
+    private fun parts(turns: List<Model.Turn>, own: Set<Model.Tool>, offers: List<Model.Offer>) = json(
+        "rules" to turns.first().text.length, "chat" to turns.drop(1).filter { it.raw == null }.sumOf { it.text.length },
+        "tools" to own.sumOf { it.spec.length } + offers.sumOf { it.about.length + it.schema.toString().length },
+        "results" to turns.mapNotNull { it.raw }.sumOf { it.toString().length },
+    )
 
     /** A web or mail address that you didn't write yourself. */
     private fun strange(goal: String, message: String) =
@@ -481,6 +507,7 @@ class Phone(
         const val ROUNDS = 6
         const val MOST_TOOLS = 16
         const val MOST_RESULT = 12_000
+        const val REMEMBERED = "remembered: "
         const val MOST_SKILL = 24_000
         const val ADDRESS = "model_address"
         const val MODEL = "model_name"

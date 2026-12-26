@@ -234,8 +234,26 @@ class MainActivity : Activity() {
             talks[id] = stop
             // Its own thread: an answer can take a while, and the rest goes on.
             Thread({
+                // Words often come faster than the screen can draw, so a few go together.
+                val words = StringBuilder()
+                var sent = 0L
+                fun show(event: JSONObject) = run("window.sallyEvent($id, ${JSONObject.quote(event.toString())})")
+                fun flush() {
+                    if (words.isEmpty()) return
+                    show(JSONObject().put("type", "token").put("text", words.toString()))
+                    words.clear()
+                    sent = System.nanoTime()
+                }
                 val problem = try {
-                    app.phone.talk(body, stop::get) { event -> run("window.sallyEvent($id, ${JSONObject.quote(event.toString())})") }
+                    app.phone.talk(body, stop::get) { event ->
+                        if (event.optString("type") == "token") {
+                            words.append(event.getString("text"))
+                            if (System.nanoTime() - sent > 60_000_000) flush()
+                        } else {
+                            flush()
+                            show(event)
+                        }
+                    }.also { flush() }
                 } catch (error: Exception) {
                     Phone.Answer(500, JSONObject().put("detail", "Something went wrong in the app."))
                 }

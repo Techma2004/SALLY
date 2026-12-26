@@ -1,2 +1,4 @@
 /* The app leaves room for Android's own bars, so the page needs none. */
 html { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* A blur behind a sheet costs a cheap phone more than anything else on the screen. */
+.lift::backdrop { background: color-mix(in srgb, var(--sunken) 88%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }

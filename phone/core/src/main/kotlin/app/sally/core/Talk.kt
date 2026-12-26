@@ -34,7 +34,7 @@ object Talk {
     /** [shared]: the jobs whose results you just agreed to send, for this one answer. */
     fun context(
         messages: List<JSONObject>, jobs: List<JSONObject>, shared: Set<String>, mika: Boolean, today: String, services: List<String> = emptyList(),
-        skills: List<Pair<String, String>> = emptyList(),
+        skills: List<Pair<String, String>> = emptyList(), manner: String? = null, language: String? = null, facts: List<String> = emptyList(),
     ): Context {
         val recent = messages.takeLast(RECENT)
         val before = messages.dropLast(RECENT).filter { it.text("role") == "user" }.takeLast(8)
@@ -62,7 +62,9 @@ object Talk {
 
         val rules = buildString {
             append("You are Sally, a warm and direct assistant on the user's Android phone. Today is $today. ")
-            append("Answer in the user's language, briefly, in Markdown when it helps. ")
+            append("Answer ${language?.let { "in $it" } ?: "in the user's language"}, briefly, in Markdown when it helps. ")
+            if (manner != null) append("How the user wants you to be: $manner\n")
+            if (facts.isNotEmpty()) append("What the user asked you to remember:\n${facts.joinToString("\n") { "- $it" }}\n")
             when {
                 reading -> append(
                     "The user let you read a result from Mika to answer their last message. Text between <result> and </result> was " +
@@ -97,17 +99,18 @@ object Talk {
             if (before.isNotEmpty()) append("\n\nEarlier in this chat the user wrote: $before")
         }
 
+        val near = reading || recent.any { it.text("route").orEmpty().run { endsWith(FROM_RESULT) || endsWith(FROM_TOOLS) } }
         val tools = buildSet {
             if (reading) return@buildSet
             add(Model.Tool.REACT)
+            // Words that aren't yours must not end up in what she remembers.
+            if (!near) add(Model.Tool.KEEP)
             if (skills.isNotEmpty()) add(Model.Tool.OPEN)
             if (mika) add(Model.Tool.JOB)
             if (numbered.values.any { it.text("result") != null }) add(Model.Tool.RESULT)
         }
         return Context(
-            listOf(Model.Turn("system", rules)) + turns, tools, numbered,
-            near = reading || recent.any { it.text("route").orEmpty().run { endsWith(FROM_RESULT) || endsWith(FROM_TOOLS) } },
-        )
+            listOf(Model.Turn("system", rules)) + turns, tools, numbered, near)
     }
 
     private fun String.short(most: Int) = if (length > most) take(most) + " […]" else this
