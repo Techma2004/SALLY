@@ -22,9 +22,7 @@ VERSION = get_version()
 
 # file -> [(pattern, replacement)]
 STAMPS: dict[str, list[tuple[str, str]]] = {
-    "README.md": [
-        (r"Version-v[\w.+-]+-blue", f"Version-v{VERSION}-blue"),
-        (r"\*\*v[\w.+-]+ Current Runtime:\*\*", f"**v{VERSION} Current Runtime:**"),
+    "docs/pc.md": [
         (
             r"The active package version is `[^`]*`",
             f"The active package version is `{VERSION}`",
@@ -34,7 +32,7 @@ STAMPS: dict[str, list[tuple[str, str]]] = {
 
 # Lines that must not exist: the version is no longer an environment setting.
 REMOVE_LINES = {
-    "README.md": r"^SALLY_VERSION=.*\n",
+    "docs/pc.md": r"^SALLY_VERSION=.*\n",
     ".env.example": r"^SALLY_VERSION=.*\n",
 }
 

@@ -2,7 +2,7 @@
 
 Everything that shows a version (the /health endpoint, the API docs, the web
 UI, ``python -m core.version``) goes through ``get_version()``. Documentation
-that has to spell the number out (README badge, upgrade plan) is stamped from
+that has to spell the number out (docs/pc.md) is stamped from
 here by ``scripts/sync_version.py`` and checked by ``tests/test_version.py``.
 
 The native crate (``native/``) is a separately versioned component and keeps

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 470" width="520" height="470" role="img" font-family="-apple-system,'Segoe UI',Roboto,'Noto Sans',Helvetica,Arial,sans-serif">
+<title>You ask Sally to text Ada. Sally shows the job and waits for your button. Mika does it on the phone.</title>
+<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="400"><stop offset="0" stop-color="#00c8f8"/><stop offset="1" stop-color="#b07cff"/></linearGradient></defs>
+<rect x="1" y="1" width="518" height="468" rx="30" fill="#161827" stroke="#373c58" stroke-width="2"/>
+<rect x="43.5" y="48" width="5" height="330" fill="url(#g)"/><circle cx="46" cy="48" r="11" fill="url(#g)" stroke="url(#g)" stroke-width="5"/><circle cx="46" cy="180" r="11" fill="#161827" stroke="url(#g)" stroke-width="5"/><circle cx="46" cy="378" r="11" fill="url(#g)" stroke="url(#g)" stroke-width="5"/>
+<text x="80" y="55" fill="#e9ebf5" font-size="21" font-weight="600" text-anchor="start">You ask</text><text x="80" y="187" fill="#e9ebf5" font-size="21" font-weight="600" text-anchor="start">You allow it</text><text x="80" y="385" fill="#e9ebf5" font-size="21" font-weight="600" text-anchor="start">It gets done</text>
+<rect x="78" y="72" width="404" height="62" rx="18" fill="#2b3263"/><text x="98" y="110" fill="#e9ebf5" font-size="18" font-weight="400" text-anchor="start">Text Ada that I'm ten minutes late</text>
+<rect x="78" y="204" width="404" height="128" rx="18" fill="#212439" stroke="#373c58" stroke-width="1.5"/>
+<text x="98" y="238" fill="#e9ebf5" font-size="18" font-weight="600" text-anchor="start">Let Mika reach another person?</text>
+<rect x="98" y="262" width="136" height="48" rx="24" fill="#a3b4ff"/><text x="166" y="292" fill="#101842" font-size="17" font-weight="600" text-anchor="middle">Allow once</text>
+<rect x="248" y="262" width="104" height="48" rx="24" fill="none" stroke="#8188a8" stroke-width="1.5"/><text x="300" y="292" fill="#e9ebf5" font-size="17" font-weight="600" text-anchor="middle">Refuse</text>
+<text x="80" y="417" fill="#a8aec8" font-size="18" font-weight="400" text-anchor="start">Mika sent it to Ada</text>
+</svg>
