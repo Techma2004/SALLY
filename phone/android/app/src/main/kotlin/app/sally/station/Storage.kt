@@ -16,7 +16,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Android's SQLite, in the app's private folder. */
-class PhoneDb(context: Context) : Db {
+class PhoneDb(private val context: Context) : Db {
     private val db: SQLiteDatabase = context.openOrCreateDatabase("sally.db", Context.MODE_PRIVATE, null)
 
     override fun run(sql: String, vararg args: Any?): Int =
@@ -43,6 +43,24 @@ class PhoneDb(context: Context) : Db {
                 }
             }
         }
+    }
+
+    override fun <T> whole(work: () -> T): T {
+        db.beginTransaction()
+        try {
+            return work().also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Only the newest copy of each kind is kept, in the app's private folder. */
+    override fun copy(name: String) {
+        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        val kind = name.trimEnd { it.isDigit() }
+        val folder = context.filesDir.resolve("copies").apply { mkdirs() }
+        folder.listFiles { file -> file.name.startsWith(kind) }?.forEach { it.delete() }
+        context.getDatabasePath("sally.db").copyTo(folder.resolve("$name.db"), overwrite = true)
     }
 
     private fun <T : SQLiteProgram> T.fill(args: Array<out Any?>): T = apply {

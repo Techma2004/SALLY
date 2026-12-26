@@ -15,7 +15,7 @@ class Problem(message: String, val status: Int = 400) : Exception(message)
 /** Channels, chats and notes, kept on this phone. */
 class Store(private val db: Db) {
     init {
-        SCHEMA.trimIndent().split(";").filter { it.isNotBlank() }.forEach { db.run(it) }
+        Upkeep(db).moveForward()
         db.run("INSERT OR IGNORE INTO channels (id, name, created_at) VALUES (?, 'Main', ?)", MAIN, nowText())
     }
 
@@ -168,39 +168,5 @@ class Store(private val db: Db) {
 
     private fun found(changed: Int, problem: String) {
         if (changed == 0) throw Problem(problem, 404)
-    }
-
-    private companion object {
-        const val SCHEMA = """
-            CREATE TABLE IF NOT EXISTS channels (
-                id TEXT PRIMARY KEY, name TEXT NOT NULL, draft TEXT, draft_reply_to INTEGER, created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS chats (
-                id TEXT PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL,
-                pinned INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
-                reply_to INTEGER, reaction TEXT, route TEXT, elapsed_ms INTEGER, created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (chat_id, id);
-            CREATE TABLE IF NOT EXISTS notes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, text TEXT NOT NULL,
-                private INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS jobs (
-                id TEXT PRIMARY KEY, goal TEXT NOT NULL, worker TEXT NOT NULL, state TEXT NOT NULL,
-                brief TEXT, ask TEXT, answer TEXT, answer_to TEXT,
-                sent INTEGER NOT NULL DEFAULT 0, arrived INTEGER NOT NULL DEFAULT 0,
-                stop_asked TEXT, stop_sent INTEGER NOT NULL DEFAULT 0,
-                result TEXT, error TEXT, channel TEXT NOT NULL, conversation_id TEXT, message_id INTEGER,
-                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS steps (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS steps_by_job ON steps (job_id, id)
-        """
     }
 }

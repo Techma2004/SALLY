@@ -1,19 +1,28 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, Brain, ChevronRight, CircleHelp, Gauge, Search, SlidersHorizontal, Smartphone, Wrench,
+  ArrowLeft, Brain, ChevronRight, CircleHelp, Download, FileDown, Gauge, Search, SlidersHorizontal,
+  Smartphone, Wrench,
 } from "lucide-react";
 import { api, post } from "./lib.js";
 import { LOOKS } from "./look.js";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
+import { BackupPage, UpdatePage } from "./PhonePages.jsx";
 import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
 
-const PAGES = [
+const HELP = ["help", "Help", CircleHelp, "Examples, commands and tips"];
+const PHONE_PAGES = [
+  ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
+  ["backup", "Backup", FileDown, "Save your chats and jobs to a file"],
+  HELP,
+];
+const PC_PAGES = [
   ["memory", "Memory", Brain, "What Sally remembers about you"],
   ["tools", "Tools", Wrench, "What she can do exactly"],
   ["system", "System", Gauge, "Model, processor, RAM and disk"],
-  ["help", "Help", CircleHelp, "Examples, commands and tips"],
-].filter(([key]) => !PHONE || key === "help");
+  HELP,
+];
+const PAGES = PHONE ? PHONE_PAGES : PC_PAGES;
 
 const MOTIONS = [
   ["auto", "Follow the device", "Still when your phone saves battery or asks for less motion"],
@@ -315,7 +324,7 @@ export function SettingsSheet({
           {PHONE ? (
             <p className="muted foot">
               Sally {health?.version}. Your chats, jobs and notes are kept on this phone only.
-              Removing the app removes them too.
+              Removing the app removes them too, so save a copy first.
             </p>
           ) : (
             <>
@@ -385,6 +394,8 @@ export function SettingsSheet({
         {panel === "system" && (
           <SystemPage stats={stats} health={health} online={online} onRefresh={onRefresh} />
         )}
+        {panel === "updates" && <UpdatePage onError={onError} />}
+        {panel === "backup" && <BackupPage ask={ask} onError={onError} />}
         {panel === "help" && PHONE && <PhoneHelp commands={commands} />}
         {panel === "help" && !PHONE && (
           <HelpPage onError={onError} onTry={onTry} busy={busy} commands={commands} />

@@ -12,6 +12,14 @@ const ask = (method, path, body) =>
     phone.ask(serial, method, path, body || "");
   });
 
+/** Android's own file screen: "save" or "open". */
+const pick = (action) =>
+  new Promise((done) => {
+    serial += 1;
+    waiting.set(serial, done);
+    phone.file(serial, action);
+  });
+
 // Called by the app.
 window.sallyAnswer = (id, status, text) => {
   waiting.get(id)?.({ status, text });
@@ -25,7 +33,7 @@ window.sallyBack = () => {
 };
 
 window.fetch = async (path, { method = "GET", body, signal } = {}) => {
-  const { status, text } = await ask(method, path, body);
+  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : await ask(method, path, body);
   if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
   // The chat screen reads a stream of events. Here they come all at once.
   const answer = path === "/chat/stream" && status === 200

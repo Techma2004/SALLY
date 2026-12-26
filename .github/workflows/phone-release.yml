@@ -1,0 +1,94 @@
+name: Phone release
+
+# Puts a new version of the Android app where the app looks for updates. It
+# starts only when someone pushes a tag such as phone-v0.2.0, and then waits
+# until Edima approves it. phone/release/README.md has the steps.
+on:
+  push:
+    tags: ["phone-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-release
+
+jobs:
+  # Runs other people's build tools, so it never sees the key.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+      - name: The tag must name the version in phone/version.txt
+        run: test "$GITHUB_REF_NAME" = "phone-v$(cat phone/version.txt)"
+      - name: Test and build
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          node phone/web/build.mjs
+          phone/android/gradlew --no-daemon -p phone/core test
+          phone/android/gradlew --no-daemon -p phone/android :app:assembleRelease
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned
+          path: phone/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # "phone-release" is an environment in the repository's settings. It holds
+  # the key and asks Edima before this job starts.
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: phone-release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: unsigned
+      - name: Sign it
+        env:
+          KEY: ${{ secrets.SALLY_SIGNING_KEY }}
+        run: |
+          test -n "$KEY" || { echo "::error::The phone-release environment has no SALLY_SIGNING_KEY yet."; exit 1; }
+          umask 077
+          printf '%s\n' "$KEY" | tr -d '\r' > "$RUNNER_TEMP/key.pem"
+          apk="sally-$(cat phone/version.txt).apk"
+          phone/release/sign.sh "$RUNNER_TEMP/key.pem" app-release-unsigned.apk "$apk" | tee signer.txt
+          rm "$RUNNER_TEMP/key.pem"
+          python3 phone/release/describe.py "$apk" | tee update.json
+      - name: Put it where the app looks
+        run: |
+          apk="sally-$(cat phone/version.txt).apk"
+          if gh release view phone-app > /dev/null 2>&1; then
+            mkdir last && gh release download phone-app --dir last --pattern update.json
+            gh release download phone-app --dir last --pattern "$(jq -r .file last/update.json)"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs last/sally-*.apk \
+              | grep "certificate SHA-256" | diff - signer.txt \
+              || { echo "::error::The last version was signed with another key, so phones would refuse this one."; exit 1; }
+            test "$(jq .code update.json)" -gt "$(jq .code last/update.json)" \
+              || { echo "::error::Raise phone/version.txt first."; exit 1; }
+          else
+            gh release create phone-app --target "$GITHUB_SHA" --prerelease --title "Sally for Android" \
+              --notes "Download the newest sally-….apk below. Later versions arrive in Sally, under Settings, App updates."
+          fi
+          # The list goes last, so it never names a file that isn't there yet.
+          gh release upload phone-app "$apk"
+          gh release upload phone-app update.json --clobber

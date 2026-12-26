@@ -24,6 +24,10 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -94,6 +98,57 @@ class MainActivity : Activity() {
         }
     }
 
+    /* ---------- a copy of everything, in a file you choose ---------- */
+
+    private var asked = 0
+
+    private fun pickFile(id: Int, save: Boolean) {
+        asked = id
+        val intent = Intent(if (save) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(if (save) "application/json" else "*/*")
+        if (save) intent.putExtra(Intent.EXTRA_TITLE, "sally-${LocalDate.now()}.json")
+        runCatching { startActivityForResult(intent, if (save) SAVE else OPEN) }
+            .onFailure { answer(id, 400, """{"detail":"This phone has no app for choosing files."}""") }
+    }
+
+    @Deprecated("Enough for one file, without another library")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        val file = data?.data
+        val id = asked
+        if (result != RESULT_OK || file == null) return answer(id, 200, """{"cancelled":true}""")
+        calls.execute {
+            try {
+                if (request == SAVE) {
+                    val copy = app.phone.saveCopy().toByteArray()
+                    contentResolver.openOutputStream(file, "wt")!!.use { it.write(copy) }
+                    answer(id, 200, "{}")
+                } else {
+                    val text = contentResolver.openInputStream(file)!!.use { it.readUpTo(MAX_COPY) }
+                    val done = app.phone.bringBack(text)
+                    answer(id, done.status, done.body.toString())
+                    app.wake()
+                }
+            } catch (error: Exception) {
+                answer(id, 400, """{"detail":"That file couldn't be ${if (request == SAVE) "saved" else "read"}."}""")
+            }
+        }
+    }
+
+    private fun InputStream.readUpTo(limit: Int): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) return out.toString("UTF-8")
+            out.write(buffer, 0, count)
+            if (out.size() > limit) throw IOException("too big")
+        }
+    }
+
+    private fun answer(id: Int, status: Int, text: String) =
+        run("window.sallyAnswer($id, $status, ${JSONObject.quote(text)})")
+
     /** Sends the job list to the page. Many changes in a row go as one. */
     fun showTasks() {
         if (!showing.compareAndSet(false, true)) return
@@ -159,10 +214,14 @@ class MainActivity : Activity() {
                 } catch (error: Exception) {
                     500 to """{"detail":"Something went wrong in the app."}"""
                 }
-                run("window.sallyAnswer($id, $status, ${JSONObject.quote(text)})")
+                answer(id, status, text)
                 if (method != "GET") app.wake()
             }
         }
+
+        /** "save" or "open": you choose the file, in Android's own file screen. */
+        @JavascriptInterface
+        fun file(id: Int, action: String) = runOnUiThread { pickFile(id, action == "save") }
 
         @JavascriptInterface
         fun look(colour: String, dark: Boolean) {
@@ -230,5 +289,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val HOME = "https://sally.invalid"
+        const val SAVE = 2
+        const val OPEN = 3
+        const val MAX_COPY = 50_000_000
     }
 }

@@ -3,8 +3,16 @@ plugins {
     kotlin("android")
 }
 
-// GitHub counts its builds, so each one can be installed over the last.
-val build = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
+// The version is in phone/version.txt. Raise it for each release: Android and
+// Sally both refuse an update that isn't newer.
+val version = providers.gradleProperty("sallyVersion").orNull ?: rootDir.resolve("../version.txt").readText().trim()
+val code = version.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+    require(minor < 100 && patch < 100)
+    major * 10_000 + minor * 100 + patch
+}
+// Where the app looks for updates. Only a test build looks somewhere else.
+val updates = providers.gradleProperty("sallyUpdates").orNull
+    ?: "https://github.com/Techma2004/SALLY/releases/download/phone-app"
 
 android {
     namespace = "app.sally.station"
@@ -14,8 +22,9 @@ android {
         applicationId = "app.sally.station"
         minSdk = 29
         targetSdk = 35
-        versionCode = build
-        versionName = "0.1.$build"
+        versionCode = code
+        versionName = version
+        buildConfigField("String", "UPDATES", "\"$updates\"")
     }
     // Sally's own rules and her link to Mika are plain Kotlin, tested apart.
     sourceSets["main"].kotlin.srcDir("../../core/src/main/kotlin")

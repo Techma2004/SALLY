@@ -90,6 +90,22 @@ class StandIn(var key: String = "test-key-123") : AutoCloseable {
 /** SQLite in memory, or in a file to try a restart. */
 class TestDb(file: String = ":memory:") : Db {
     private val link = DriverManager.getConnection("jdbc:sqlite:$file")
+    val copies = mutableListOf<String>()
+
+    override fun copy(name: String) { copies += name }
+
+    @Synchronized
+    override fun <T> whole(work: () -> T): T {
+        link.autoCommit = false
+        try {
+            return work().also { link.commit() }
+        } catch (error: Exception) {
+            link.rollback()
+            throw error
+        } finally {
+            link.autoCommit = true
+        }
+    }
 
     @Synchronized
     override fun run(sql: String, vararg args: Any?): Int = link.prepareStatement(sql).use {

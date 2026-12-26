@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import app.sally.core.Phone
+import app.sally.core.Updates
 import app.sally.core.text
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -16,6 +17,9 @@ import java.util.concurrent.TimeUnit
 /** Keeps the jobs moving, with or without a screen, and tells you about them. */
 class SallyApp : Application() {
     lateinit var phone: Phone
+        private set
+
+    lateinit var updates: Updates
         private set
 
     /** The open screen, if there is one. */
@@ -37,7 +41,11 @@ class SallyApp : Application() {
                 NotificationChannel(NEWS, "Jobs that need you or ended", NotificationManager.IMPORTANCE_HIGH),
             ),
         )
-        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, ::changed)
+        updates = Updates(
+            BuildConfig.UPDATES, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
+            cacheDir.resolve("update"), AndroidInstaller(this),
+        )
+        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, ::changed)
         wake()
     }
 

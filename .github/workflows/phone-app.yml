@@ -38,22 +38,28 @@ jobs:
       - name: Test Sally's rules and her link to Mika
         run: phone/android/gradlew --no-daemon -p phone/core test
 
-      # There is no lasting key yet, so each build signs itself with one that
-      # goes away with this machine. A new build can't be installed over an old
-      # one until the repository has a signing key of its own.
+      # Test builds sign themselves with a key that goes away with this machine.
+      # Only phone-release.yml uses Sally's lasting key.
       - name: Build and sign the app
         run: |
-          phone/android/gradlew --no-daemon -p phone/android :app:assembleRelease
-          password="$(openssl rand -hex 24)"
-          keytool -genkeypair -keystore once.jks -alias once -keyalg RSA -keysize 3072 -validity 9125 \
-            -dname "CN=Sally test build" -storepass "$password" -keypass "$password"
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" sign --ks once.jks --ks-pass "pass:$password" --out sally.apk \
-            phone/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          rm once.jks
-          "$tools/apksigner" verify --print-certs sally.apk
-          "$tools/aapt2" dump badging sally.apk | grep -E "^(package|sdkVersion|targetSdk|uses-permission)"
-          stat -c "%s bytes" sally.apk && sha256sum sally.apk
+          build() { # name, key, more gradle arguments
+            phone/android/gradlew --no-daemon -q -p phone/android :app:assembleRelease "${@:3}"
+            phone/release/sign.sh "$2" phone/android/app/build/outputs/apk/release/app-release-unsigned.apk "$1.apk"
+          }
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/phone/release/make-key.sh" && mv sally-signing.pem once.pem \
+            && "$GITHUB_WORKSPACE/phone/release/make-key.sh" && mv sally-signing.pem stranger.pem)
+          key="$RUNNER_TEMP/once.pem"
+          here="-PsallyUpdates=http://127.0.0.1:8770"
+          version="$(cat phone/version.txt)"
+          newer="${version%.*}.$((${version##*.} + 1))"
+
+          build sally "$key"
+          build old "$key" "$here"
+          build new "$key" "$here" "-PsallyVersion=$newer"
+          build impostor "$RUNNER_TEMP/stranger.pem" "$here" "-PsallyVersion=$newer"
+          rm "$RUNNER_TEMP"/*.pem
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging sally.apk | grep -E "^(package|uses-permission)"
+          python3 phone/release/describe.py sally.apk
 
       - name: Start a pretend phone
         run: |
@@ -71,7 +77,10 @@ jobs:
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulator.log; exit 1; }
 
       - name: Tap through the app against a pretend Mika
-        run: python3 phone/test/on_phone.py sally.apk pictures
+        run: python3 phone/test/on_phone.py old.apk
+
+      - name: Update the app from inside the app
+        run: python3 phone/test/on_phone_update.py old.apk new.apk impostor.apk
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

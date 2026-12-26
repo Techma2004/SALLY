@@ -1,0 +1,117 @@
+package app.sally.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Keeps saved data fit for this version of the app, and in a file you can save.
+ *
+ * The data carries a number: how many of the steps below it has had. A new
+ * version adds a step at the end and never changes an old one, so data of any
+ * age finds its way forward.
+ */
+class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
+
+    fun moveForward() {
+        val had = db.rows("PRAGMA user_version").first().values.first() as Number
+        check(had.toInt() <= steps.size) { "This data was saved by a newer Sally." }
+        // The first app didn't number its data yet, so look for a table too.
+        val used = db.rows("SELECT 1 FROM sqlite_master WHERE name = 'channels'").isNotEmpty()
+
+        for (step in had.toInt() until steps.size) {
+            if (used) db.copy("before-step-${step + 1}")
+            db.whole {
+                steps[step].split(";").filter { it.isNotBlank() }.forEach { db.run(it) }
+                db.run("PRAGMA user_version = ${step + 1}")
+            }
+        }
+    }
+
+    /** Chats, jobs and notes. Mika's address and key stay out of it. */
+    fun save(app: String): JSONObject = json(
+        "sally_copy" to 1,
+        "data" to steps.size,
+        "app" to app,
+        "saved_at" to nowText(),
+        "tables" to json(*TABLES.map { table ->
+            table to list(db.rows("SELECT * FROM $table").map { row -> json(*row.toList().toTypedArray()) })
+        }.toTypedArray()),
+    )
+
+    /** Puts a saved copy in place of what's here now. Nothing in it can start by itself. */
+    fun bringBack(copy: JSONObject): Int {
+        val tables = copy.optJSONObject("tables")
+        if (copy.optInt("sally_copy") != 1 || tables == null) throw Problem("That file isn't a copy that Sally saved.")
+        if (copy.optInt("data") > steps.size) throw Problem("A newer Sally saved that copy. Update this app first.")
+        if (db.rows("SELECT 1 FROM jobs WHERE state IN (${ACTIVE})").isNotEmpty()) {
+            throw Problem("Some jobs are still under way. Stop them, or wait for them to end, then try again.")
+        }
+
+        db.copy("before-bringing-back")
+        try {
+            db.whole {
+                for (table in TABLES) {
+                    db.run("DELETE FROM $table")
+                    val known = db.rows("PRAGMA table_info($table)").map { it.text("name")!! }
+                    for (row in (tables.optJSONArray(table) ?: JSONArray()).objects()) {
+                        val names = known.filter { row.has(it) }
+                        db.run(
+                            "INSERT INTO $table (${names.joinToString()}) VALUES (${names.joinToString { "?" }})",
+                            *names.map { name -> row.get(name).takeUnless { it == JSONObject.NULL } }.toTypedArray(),
+                        )
+                    }
+                }
+                // A job that never went out stays home. One that did is only looked up.
+                db.run(
+                    "UPDATE jobs SET state = 'stopped', ask = NULL, answer = NULL, " +
+                        "result = 'It came back with a saved copy, so it did not start.' " +
+                        "WHERE state IN ($ACTIVE) AND (sent = 0 OR worker != ?)",
+                    Jobs.MIKA,
+                )
+            }
+        } catch (error: Exception) {
+            throw Problem("That copy is damaged, so nothing was changed.")
+        }
+        return db.rows("SELECT 1 FROM chats").size
+    }
+
+    private companion object {
+        val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps")
+        val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
+
+        /** Only ever add to the end. */
+        val STEPS = listOf(
+            """
+            CREATE TABLE IF NOT EXISTS channels (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, draft TEXT, draft_reply_to INTEGER, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chats (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
+                reply_to INTEGER, reaction TEXT, route TEXT, elapsed_ms INTEGER, created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (chat_id, id);
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, text TEXT NOT NULL,
+                private INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY, goal TEXT NOT NULL, worker TEXT NOT NULL, state TEXT NOT NULL,
+                brief TEXT, ask TEXT, answer TEXT, answer_to TEXT,
+                sent INTEGER NOT NULL DEFAULT 0, arrived INTEGER NOT NULL DEFAULT 0,
+                stop_asked TEXT, stop_sent INTEGER NOT NULL DEFAULT 0,
+                result TEXT, error TEXT, channel TEXT NOT NULL, conversation_id TEXT, message_id INTEGER,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS steps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS steps_by_job ON steps (job_id, id)
+            """,
+        )
+    }
+}

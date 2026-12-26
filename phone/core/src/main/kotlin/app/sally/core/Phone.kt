@@ -18,12 +18,14 @@ class Phone(
     db: Db,
     private val vault: Vault,
     private val version: String,
+    private val updates: Updates? = null,
     changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
     clock: () -> Long = System::currentTimeMillis,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
     private val store = Store(db)
+    private val upkeep = Upkeep(db)
     val jobs = Jobs(db, ::mika, clock, changed)
 
     private fun mika(): Mika? =
@@ -52,6 +54,15 @@ class Phone(
             "health" -> return json("status" to "ok", "name" to "SALLY", "version" to version)
             "system" -> return JSONObject()
             "mika" -> return mikaPage(method, id, data)
+            "update" -> {
+                val page = updates ?: throw Problem("Updates don't work here.")
+                return when (id) {
+                    "check" -> page.check()
+                    "download" -> page.download()
+                    "install" -> page.install()
+                    else -> page.now()
+                }
+            }
 
             "chat" -> return chat(data)
             "conversations" -> return when {
@@ -98,6 +109,19 @@ class Phone(
 
     /** Jobs go to Mika once it's connected, and to practice before that. */
     private fun worker() = if (mika() == null) Jobs.PRACTICE else Jobs.MIKA
+
+    /* ---------- a copy of everything ---------- */
+
+    fun saveCopy(): String = upkeep.save(version).toString()
+
+    fun bringBack(text: String): Answer = try {
+        val copy = runCatching { JSONObject(text) }.getOrElse { throw Problem("That file isn't a copy that Sally saved.") }
+        // Nothing may move a job while its record is being replaced.
+        val chats = synchronized(jobs) { upkeep.bringBack(copy) }
+        Answer(200, json("chats" to chats))
+    } catch (problem: Problem) {
+        Answer(problem.status, json("detail" to problem.message))
+    }
 
     /* ---------- chat ---------- */
 

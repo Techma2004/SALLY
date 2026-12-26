@@ -9,6 +9,12 @@ interface Db {
     fun run(sql: String, vararg args: Any?): Int
     fun insert(sql: String, vararg args: Any?): Long
     fun rows(sql: String, vararg args: Any?): List<Map<String, Any?>>
+
+    /** Does all of [work], or none of it. */
+    fun <T> whole(work: () -> T): T
+
+    /** Puts a copy of everything beside the data, under this name. */
+    fun copy(name: String)
 }
 
 fun Map<String, Any?>.text(key: String): String? = this[key]?.toString()

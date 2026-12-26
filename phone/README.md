@@ -9,8 +9,10 @@ model inside the app.
 | `core` | Sally's own rules, storage and link to Mika, as plain Kotlin. `android/gradlew -p core test` tests it on any computer. |
 | `android` | The app around it: the screen, Android's storage, notifications. |
 | `web` | Connects the screens in `../web/src` to the core. |
-| `test` | A pretend Mika, and a script that taps through the app on an emulator. |
+| `test` | A pretend Mika, and scripts that tap through the app on an emulator. |
+| `release` | How a version is signed and put where phones find it. |
 
-GitHub builds and tests the app on every push to `feat/phone-app`
-(`.github/workflows/phone-app.yml`). A build signs itself with a key that is
-then thrown away, so remove an older build before you install a newer one.
+GitHub builds and tests the app on every push to `feat/phone-app`. Those builds
+sign themselves with a key that is then thrown away, so they can't be installed
+over each other. Real versions come from `phone-release.yml`; see
+[release/README.md](release/README.md).
