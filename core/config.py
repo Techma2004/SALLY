@@ -177,13 +177,15 @@ def load_user() -> dict:
     try:
         if human_path.exists():
             data = json.loads(human_path.read_text(encoding="utf-8"))
-            return {
-                "user_name": data.get("user_name") or data.get("name") or "User",
-                "user_handle": data.get("user_handle") or "User",
-                "user_location": data.get("user_location") or "Unknown",
-                "raw": data,
-            }
-    except (OSError, json.JSONDecodeError):
+            # Valid JSON can still be a list, null or plain text.
+            if isinstance(data, dict):
+                return {
+                    "user_name": data.get("user_name") or data.get("name") or "User",
+                    "user_handle": data.get("user_handle") or "User",
+                    "user_location": data.get("user_location") or "Unknown",
+                    "raw": data,
+                }
+    except (OSError, ValueError):  # ValueError: broken JSON, or text that isn't UTF-8.
         pass
 
     return {
