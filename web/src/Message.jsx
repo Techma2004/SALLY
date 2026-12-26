@@ -5,7 +5,6 @@ import {
 import { clock, copy, share } from "./lib.js";
 import { flyFrom } from "./motion.js";
 import { PHONE } from "./phone.js";
-import { PHONE } from "./phone.js";
 import { Rich } from "./Rich.jsx";
 import { TaskCard } from "./Tasks.jsx";
 import { Sheet } from "./ui.jsx";
