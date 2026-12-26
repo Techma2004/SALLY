@@ -65,7 +65,7 @@ class SkillsTest {
 
     @Test
     fun `the model sees names, and opens the text when it needs it`() {
-        ask("PUT", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+        ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
         val made = ask("POST", "/skills", "name" to "Birthday cards", "about" to "When I ask for a card", "text" to "Always rhyme. SECRET-RECIPE")
         assertEquals("birthday-cards", made.getString("name"))
         ask("POST", "/skills", "name" to "birthday cards", "about" to "x", "text" to "y", status = 400)

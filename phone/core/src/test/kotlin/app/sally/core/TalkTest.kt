@@ -25,7 +25,7 @@ class TalkTest {
     }
 
     private fun connect(withMika: Boolean = true) {
-        ask("PUT", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+        ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
         if (withMika) ask("PUT", "/mika", "address" to "127.0.0.1:${mika.port}", "key" to mika.key)
         service.asked.clear()
     }
@@ -208,12 +208,12 @@ class TalkTest {
 
         assertEquals(listOf("big-1", "small-1"), ask("POST", "/model/names", "address" to service.address, "key" to service.key)
             .getJSONArray("names").let { all -> (0 until all.length()).map { all.getString(it) } })
-        val about = ask("PUT", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+        val about = ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
         assertFalse(service.key in about.toString() || service.key in phone.saveCopy() || service.address in phone.saveCopy())
         // A saved key never follows to another service.
-        assertContains(ask("PUT", "/model", "address" to "https://other.example/v1", "name" to "a", status = 400).getString("detail"), "Paste your model key")
-        ask("DELETE", "/model")
-        assertNull(vault.read("model"))
+        assertContains(ask("PUT", "/model/model-2", "address" to "https://other.example/v1", "name" to "a", status = 400).getString("detail"), "Paste your model key")
+        ask("DELETE", "/model/model-2")
+        assertNull(vault.read("model-2"))
     }
 
     @Test

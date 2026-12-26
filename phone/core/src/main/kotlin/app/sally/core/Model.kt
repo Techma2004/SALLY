@@ -3,11 +3,17 @@ package app.sally.core
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
 
 /** Why the model couldn't answer. The service's own words stay out: they can repeat part of the key. */
-class ModelTrouble(message: String) : Exception(message)
+class ModelTrouble(
+    message: String,
+    /** The key and the model may well be right, and only the moment is wrong. */
+    val later: Boolean = false,
+) : Exception(message)
 
 /**
  * The online model Sally talks with, in the common "chat completions" form.
@@ -15,7 +21,25 @@ class ModelTrouble(message: String) : Exception(message)
  * It only ever writes: an answer, or a job it proposes. Whether a job may start
  * is decided somewhere else, by plain rules and by you.
  */
-class Model(private val address: String, private val name: String, private val key: String) {
+class Model(private val address: String, private val name: String, private val key: String, title: String? = null) {
+    private val google = Google.address(address)
+    private val place = title ?: if (google != null) Google.NAME else host(address)
+    @Volatile private var line: HttpURLConnection? = null
+
+    /** The service was there and got the question. */
+    @Volatile private var reached = false
+
+    /** Ends a request that nobody waits for any more. */
+    fun hangUp() {
+        line?.disconnect()
+    }
+
+    /** Why there's no answer after [seconds]. */
+    fun late(seconds: Long) = ModelTrouble(
+        if (reached) "$place got the question but didn't answer in $seconds seconds. It may be busy. Try again, or choose another model."
+        else "I couldn't get through to $place in $seconds seconds. Check your internet connection, then try again.",
+        later = true,
+    )
 
     /** [raw]: a message to send as it is, such as the model's own request for a tool. */
     class Turn(val role: String, val text: String, val raw: JSONObject? = null)
@@ -89,43 +113,50 @@ class Model(private val address: String, private val name: String, private val k
     }
 
     /** The models this key can use, or an empty list when the service doesn't say. */
-    fun names(): List<String> = open("models", null) { line ->
-        if (line.responseCode == 400 && badKey(line)) throw trouble(401)
-        if (line.responseCode in setOf(400, 404, 405, 501)) return@open emptyList()
-        if (line.responseCode != 200) throw trouble(line.responseCode)
-        val all = runCatching { JSONObject(line.inputStream.readBytes().decodeToString()).getJSONArray("data") }.getOrNull()
-        all?.objects()?.mapNotNull { it.text("id")?.removePrefix("models/") }?.sorted().orEmpty()
+    fun names(): List<String> = open(if (google != null) "models?pageSize=1000" else "models", null) { line ->
+        val status = line.responseCode
+        if (status != 200) {
+            val why = why(line)
+            if (google == null && !why.key && status in setOf(400, 404, 405, 501)) return@open emptyList()
+            throw trouble(status, why)
+        }
+        val answer = runCatching { JSONObject(line.inputStream.readBytes().decodeToString()) }.getOrDefault(JSONObject())
+        val all = if (google != null) Google.names(answer) else answer.optJSONArray("data")?.objects().orEmpty().mapNotNull { it.text("id") }
+        all.map { it.removePrefix("models/") }.sorted()
     }
 
     fun talk(
         turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false }, counting: Boolean = true,
         onText: (String) -> Unit,
     ): Reply {
-        val body = json(
-            "model" to name, "stream" to true,
-            "messages" to list(turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }),
-        )
-        // Without this most services don't say what an answer cost.
-        if (counting) body.put("stream_options", json("include_usage" to true))
+        val messages = turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }
+        // Gemini counts by itself. Without this wish most others don't say what an answer cost.
+        val asksCount = counting && google == null
+        val body = json("model" to name, "stream" to true, "messages" to list(messages))
+        if (asksCount) body.put("stream_options", json("include_usage" to true))
         val known = tools.map { JSONObject(it.spec) } + offers.map {
             json("type" to "function", "function" to json("name" to it.name, "description" to it.about, "parameters" to it.schema))
         }
         if (known.isNotEmpty()) body.put("tools", list(known))
+        val path = if (google == null) "chat/completions"
+        else "models/${URLEncoder.encode(name.removePrefix("models/"), "UTF-8")}:streamGenerateContent?alt=sse"
 
-        return open("chat/completions", body) { line ->
-            val wrongKey = line.responseCode == 400 && badKey(line)
-            if (line.responseCode in setOf(400, 422) && counting && !wrongKey) {
+        return open(path, if (google == null) body else Google.body(messages, known)) { line ->
+            val status = line.responseCode
+            val why = if (status == 200) null else why(line)
+            val unclear = status in setOf(400, 422) && why?.clear == false
+            if (unclear && asksCount) {
                 // It may not know that wish. Ask again without it.
                 line.disconnect()
                 return@open talk(turns, tools, offers, stopped, counting = false, onText = onText)
             }
-            if (line.responseCode in setOf(400, 422) && known.isNotEmpty() && !wrongKey && turns.none { it.raw != null }) {
+            if (unclear && known.isNotEmpty() && turns.none { it.raw != null }) {
                 // Some models can't use tools. They can still talk.
                 line.disconnect()
                 return@open talk(turns, emptySet(), emptyList(), stopped, counting = false, onText = onText)
             }
-            if (line.responseCode != 200) throw trouble(if (wrongKey) 401 else line.responseCode)
-            val reply = if (line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
+            if (why != null) throw trouble(status, why)
+            val reply = if (google == null && line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
             // About four letters to a token.
             if (reply.usage == null) reply.usage = Usage(body.toString().length / 4, (reply.text.length + (reply.raw?.toString()?.length ?: 0)) / 4, 0, guessed = true)
             reply
@@ -148,6 +179,7 @@ class Model(private val address: String, private val name: String, private val k
         val calls = sortedMapOf<Int, JSONObject>()
         val thoughts = StringBuilder()
         var ended = false
+        val own = google?.let { Google() }
 
         line.inputStream.bufferedReader().use { reader ->
             while (true) {
@@ -159,7 +191,7 @@ class Model(private val address: String, private val name: String, private val k
                     ended = true
                     break
                 }
-                val part = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                val part = runCatching { JSONObject(data) }.getOrNull()?.let { own?.common(it) ?: it } ?: continue
                 if (part.has("error") && !part.isNull("error")) throw ModelTrouble("The model service stopped with an error. Try again.")
                 usage(part)?.let { cost = it } // It's a running total, so the last one counts.
                 val choice = part.optJSONArray("choices")?.optJSONObject(0) ?: continue
@@ -226,13 +258,15 @@ class Model(private val address: String, private val name: String, private val k
     }
 
     private fun <T> open(path: String, body: JSONObject?, work: (HttpURLConnection) -> T): T {
-        val line = URL("$address/$path").openConnection() as HttpURLConnection
+        val line = URL("${google ?: address}/$path").openConnection() as HttpURLConnection
+        this.line = line
         try {
             // The key goes to the address you chose and nowhere else.
             line.instanceFollowRedirects = false
             line.connectTimeout = 15_000
             line.readTimeout = 120_000
-            line.setRequestProperty("Authorization", "Bearer $key")
+            if (google != null) line.setRequestProperty("x-goog-api-key", key)
+            else line.setRequestProperty("Authorization", "Bearer $key")
             line.setRequestProperty("User-Agent", "Sally")
             if (body == null && host(address) == "api.anthropic.com") {
                 // Its list of models only takes the key this way.
@@ -245,36 +279,67 @@ class Model(private val address: String, private val name: String, private val k
                 line.doOutput = true
                 line.setRequestProperty("Content-Type", "application/json")
                 line.setFixedLengthStreamingMode(bytes.size)
+                line.connect()
+                reached = true
                 line.outputStream.use { it.write(bytes) }
+            } else {
+                line.connect()
+                reached = true
             }
             line.responseCode
             return work(line)
+        } catch (error: SocketTimeoutException) {
+            throw if (reached) ModelTrouble("$place didn't answer in time. It may be busy. Try again, or choose another model.", later = true) else unreachable()
         } catch (error: IOException) {
-            throw ModelTrouble("I can't reach the model at ${host(address)}. Check your internet connection, then try again.")
+            throw unreachable()
         } finally {
             line.disconnect()
         }
     }
 
-    /** Gemini answers 400 for a wrong key. Its text is only looked at, never shown. */
-    private fun badKey(line: HttpURLConnection) = runCatching {
-        val words = line.errorStream.use { it.start(4_000) }.lowercase()
-        "api key" in words || "api_key" in words
-    }.getOrDefault(false)
+    private fun unreachable() = ModelTrouble("I can't reach $place. Check your internet connection, then try again.", later = true)
 
-    private fun trouble(status: Int) = ModelTrouble(
-        when (status) {
-            401, 403 -> "${host(address)} didn't accept your model key. Check it in Settings, under Sally's model."
-            400 -> "${host(address)} refused that. Check the model's name in Settings, under Sally's model."
-            402 -> "Your account at ${host(address)} has no credit left."
-            404 -> "${host(address)} doesn't know the model \"$name\". Choose another in Settings, under Sally's model."
-            413 -> "That was too long for the model. Start a new chat, or write less."
-            429 -> "${host(address)} says it's too much right now, or your limit is used up. Wait a little, then try again."
-            in 300..399 -> "That address points somewhere else, so I didn't send your key on. Check it in Settings, under Sally's model."
-            in 500..599 -> "${host(address)} has a problem right now. Try again later."
-            else -> "$ODD ($status)"
-        },
-    )
+    /** What a refusal is about. The service's text is only looked at, never shown. */
+    private class Why(val key: Boolean, val country: Boolean, val model: Boolean) {
+        val clear get() = key || country || model
+    }
+
+    private fun why(line: HttpURLConnection): Why {
+        val words = runCatching { line.errorStream.use { it.start(4_000) }.lowercase() }.getOrDefault("")
+        return Why(
+            // Gemini answers 400 for a wrong key, and calls it an "API key" or an "Auth key".
+            key = listOf("api key", "api_key", "auth key", "invalid_auth").any { it in words },
+            country = "location is not supported" in words,
+            model = "model" in words && listOf("not found", "not exist", "not_found", "unknown model", "invalid model").any { it in words },
+        )
+    }
+
+    private fun trouble(status: Int, why: Why): ModelTrouble {
+        val settings = "in Settings, under Model."
+        return when {
+            why.country -> ModelTrouble("$place isn't offered in the country you're connected from. Choose another service $settings")
+            status == 401 || (why.key && status in setOf(400, 403)) -> ModelTrouble(
+                "$place didn't accept your model key. " + if (google != null)
+                    "Copy the key again from the place where it works, and paste it $settings A key you've just made can take a few minutes."
+                else "Check it $settings",
+            )
+            status == 403 -> ModelTrouble("$place knows your key but doesn't let it use \"$name\". Choose another model $settings")
+            status == 404 || (why.model && status in setOf(400, 422)) ->
+                ModelTrouble("$place doesn't know the model \"$name\". Choose another $settings")
+            status in setOf(400, 422) -> ModelTrouble("$place refused the question without a reason I can use. Check the model's name, or choose another, $settings")
+            status == 402 -> ModelTrouble("Your account at $place has no credit left.")
+            status == 413 -> ModelTrouble("That was too long for the model. Start a new chat, or write less.")
+            status == 429 -> ModelTrouble(
+                "$place says your limit is used up for now, or it's asked too often. Wait a little, then try again. " +
+                    "Apps with a key from the same account share one limit.",
+                later = true,
+            )
+            status in 300..399 -> ModelTrouble("That address points somewhere else, so I didn't send your key on. Check it $settings")
+            status in setOf(503, 529) -> ModelTrouble("$place is too busy right now. Try again in a minute, or choose another model.", later = true)
+            status in 500..599 -> ModelTrouble("$place has a problem right now. Try again later.", later = true)
+            else -> ModelTrouble("$ODD ($status)")
+        }
+    }
 
     companion object {
         private const val MAX_TEXT = 200_000
@@ -301,6 +366,6 @@ class Model(private val address: String, private val name: String, private val k
         /** Mika's Access token: 43 letters and digits, with none of the usual starts of a model key. */
         fun looksLikeMika(key: String) = Regex("[A-Za-z0-9_-]{43}").matches(key) && !looksLikeModel(key)
 
-        fun looksLikeModel(key: String) = listOf("sk-", "gsk_", "AIza", "xai-", "pplx-", "nvapi-", "hf_").any { key.startsWith(it) }
+        fun looksLikeModel(key: String) = listOf("sk-", "gsk_", "AIza", "AQ.", "xai-", "pplx-", "nvapi-", "hf_").any { key.startsWith(it) }
     }
 }

@@ -10,7 +10,7 @@ import kotlin.concurrent.thread
  * What a service writes about its tools is only information. Whether Sally asks
  * you first is decided by Gate, and anything that isn't clearly reading asks.
  */
-class Connections(private val db: Db, private val vault: Vault) {
+class Connections(private val db: Db, private val vault: Vault, private val modelKey: (String) -> Boolean = { false }) {
     class Tool(val id: String, val server: String, val serverName: String, val name: String, val title: String, val about: String, val schema: JSONObject, val reads: Boolean)
 
     private class Waiting(val doorway: Doorway)
@@ -270,7 +270,7 @@ class Connections(private val db: Db, private val vault: Vault) {
         val key = typed.trim().removePrefix("Bearer ").trim()
         if (key.any { it.code !in 33..126 } || key.length > 8_000) throw Problem("That doesn't look like a key. Copy it again, without spaces.")
         if (key.isNotEmpty() && key == vault.read("mika")) throw Problem("That's Mika's Access token. It belongs under Workers, so I haven't sent it anywhere.")
-        if (key.isNotEmpty() && key == vault.read("model")) throw Problem("That's your model key. It belongs under Sally's model, so I haven't sent it anywhere.")
+        if (key.isNotEmpty() && modelKey(key)) throw Problem("That's your model key. It belongs under Model, so I haven't sent it anywhere.")
         return key
     }
 

@@ -23,12 +23,15 @@ class Phone(
     project: Project = Project(),
     changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
     clock: () -> Long = System::currentTimeMillis,
+    /** Seconds that a test of a model may take. */
+    patience: Long = 45,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
     private val store = Store(db)
     private val upkeep = Upkeep(db)
-    private val connections = Connections(db, vault)
+    private val providers = Providers(store, vault, patience, clock)
+    private val connections = Connections(db, vault, providers::owns)
     private val skills = Skills(db, project)
     private val plugins = Plugins(db, skills, connections, project)
     private val habits = Habits(db)
@@ -62,7 +65,7 @@ class Phone(
     } catch (trouble: WorkerTrouble) {
         Answer(400, json("detail" to trouble.message))
     } catch (trouble: ModelTrouble) {
-        Answer(400, json("detail" to trouble.message))
+        Answer(400, json("detail" to trouble.message, "later" to trouble.later))
     }
 
     private fun decode(text: String) = URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")
@@ -86,7 +89,7 @@ class Phone(
                 }
             }
 
-            "model" -> return modelPage(method, id, data)
+            "model" -> return modelPage(method, id, action, data)
             "settings" -> return habits.page().let { mine ->
                 val week = habits.usage(7).getJSONObject("total")
                 json(
@@ -200,7 +203,10 @@ class Phone(
     } catch (problem: Problem) {
         Answer(problem.status, json("detail" to problem.message))
     } catch (trouble: ModelTrouble) {
-        Answer(400, json("detail" to trouble.message))
+        Answer(
+            400,
+            json("detail" to trouble.message, "others" to list(providers.current()?.let { providers.others(it.id) }.orEmpty().take(3).map { json("id" to it.id, "title" to it.title, "host" to it.name, "name" to it.model) })),
+        )
     }
 
     /** Sends "start", the words as they come, and "done". */
@@ -212,10 +218,10 @@ class Phone(
         val old = data.long("retry_of")
         val question = old?.let { store.question(chatId, it) } ?: store.say(chatId, "user", message, data.long("reply_to"))
         val goals = goals(message)
-        val model = if (goals == null) model() else null
+        val chosen = if (goals == null) providers.current() else null
         var route = when {
             goals != null -> "task"
-            model != null -> "model → ${store.setting(MODEL)} (${Model.host(store.setting(ADDRESS)!!)})"
+            chosen != null -> origin(chosen)
             else -> "handover"
         }
         var open = false
@@ -228,9 +234,10 @@ class Phone(
         var near = false
         var reaction: String? = null
         var thought: Thought? = null
+        var instead: String? = null
         val said = try {
             when {
-                model != null -> {
+                chosen != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
                     val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names(), habits.manner, habits.language, habits.remembered())
@@ -241,11 +248,23 @@ class Phone(
                         send(json("type" to "token", "text" to text))
                     }
                     val before = all.dropLast(1).lastOrNull { it.text("role") == "user" }?.text("content").orEmpty()
-                    thought = think(model, chatId, context, "$message $before", stopped, onText) {
-                        start()
-                        send(json("type" to "using", "text" to it))
+                    // Your yes to send a result was for the one you chose, so then no other steps in.
+                    val line = listOf(chosen) + if (providers.switches && shared.isEmpty()) providers.others(chosen.id).filter { it.state == "ready" } else emptyList()
+                    for ((at, one) in line.withIndex()) {
+                        try {
+                            if (at > 0) route = origin(one)
+                            thought = think(one, chatId, context, "$message $before", stopped, onText) {
+                                start()
+                                send(json("type" to "using", "text" to it))
+                            }
+                            if (at > 0) instead = chosen.name
+                            break
+                        } catch (trouble: ModelTrouble) {
+                            // Once words are on the screen, nobody else finishes the sentence.
+                            if (open || at == line.lastIndex) throw if (at == 0) trouble else ModelTrouble("${trouble.message} The others I tried couldn't answer either.")
+                        }
                     }
-                    val reply = thought.reply
+                    val reply = thought!!.reply
                     reaction = thought.reaction
                     // Your own skills are no stranger's words, but what a service sent may be.
                     if (thought.strange) route += Talk.FROM_TOOLS
@@ -265,8 +284,8 @@ class Phone(
                         if (proposed.size == 1) "Here's the job for Mika." else "Here are the jobs for Mika."
                     }
                 }
-                goals == null && mika() == null -> NO_MODEL + "Add one in Settings, under Sally's model. I can also hand jobs to Mika, once you connect it."
-                goals == null -> NO_MODEL + "Add one in Settings, under Sally's model. Mika has one, so I can hand this over as a job."
+                goals == null && mika() == null -> NO_MODEL + "Add one in Settings, under Model. I can also hand jobs to Mika, once you connect it."
+                goals == null -> NO_MODEL + "Add one in Settings, under Model. Mika has one, so I can hand this over as a job."
                 goals.isEmpty() -> "What should I work on? Write it after /task, one job per line."
                 goals.size == 1 -> "Here's your job."
                 else -> "Here are your ${goals.size} jobs."
@@ -281,7 +300,8 @@ class Phone(
         start()
         old?.let { store.forgetAnswer(chatId, it) }
         val ms = (System.nanoTime() - begun) / 1_000_000
-        val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = thought?.used.orEmpty())
+        val used = listOfNotNull(instead?.let { "$INSTEAD$it" }) + thought?.used.orEmpty()
+        val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = used)
         reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
         goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId, alwaysAsk = habits.alwaysAsk) }
@@ -294,12 +314,14 @@ class Phone(
             json(
                 "type" to "done", "answer" to said, "message_id" to answerId, "conversation_id" to chatId,
                 "route" to route, "elapsed_ms" to ms, "trace" to null, "user_message_id" to question, "reaction" to reaction,
-                "used" to list(thought?.used.orEmpty()),
+                "used" to list(used),
             ),
         )
     }
 
     private class Stopped : Exception()
+
+    private fun origin(one: Providers.One) = "model → ${one.model} (${Model.host(one.address)})"
 
     /** [asked]: tools that wait for your yes. [used]: tools that already looked something up. */
     private class Thought(
@@ -312,8 +334,9 @@ class Phone(
      * reading runs here. Everything else becomes a card that waits for you.
      */
     private fun think(
-        model: Model, chatId: String, context: Talk.Context, words: String, stopped: () -> Boolean, onText: (String) -> Unit, using: (String) -> Unit,
+        one: Providers.One, chatId: String, context: Talk.Context, words: String, stopped: () -> Boolean, onText: (String) -> Unit, using: (String) -> Unit,
     ): Thought {
+        val model = providers.model(one)
         // With one of Mika's results in view, the model gets no tools at all.
         val alone = context.tools.isEmpty()
         var tools = if (alone) emptyList() else connections.fitting(words)
@@ -331,8 +354,9 @@ class Phone(
                 tools = emptyList()
             }
             val offers = tools.map { Model.Offer(it.id, "${it.serverName}: ${it.about.take(300)}", Mcp.simple(it.schema)) }
-            val reply = model.talk(turns, own, offers, stopped, onText = onText)
-            reply.usage?.let { habits.spent(chatId, Model.host(store.setting(ADDRESS).orEmpty()), store.setting(MODEL).orEmpty(), it, parts(turns, own, offers)) }
+            val reply = try { model.talk(turns, own, offers, stopped, onText = onText) } catch (trouble: ModelTrouble) { providers.heard(one, trouble); throw trouble }
+            providers.heard(one, null)
+            reply.usage?.let { habits.spent(chatId, Model.host(one.address), one.model, it, parts(turns, own, offers)) }
             for (fact in reply.facts) if (seen == null && runCatching { habits.remember(fact) }.getOrDefault(false)) used += "$REMEMBERED$fact"
             reaction = reaction ?: reply.reaction
             jobs += reply.jobs
@@ -410,58 +434,19 @@ class Phone(
             .map { it.trim(' ', '\t', '-', '*', '•') }.filter { it.isNotEmpty() }.take(5)
     }
 
-    /* ---------- Sally's own model ---------- */
+    /* ---------- the model services you gave Sally ---------- */
 
-    private fun model(): Model? {
-        val address = store.setting(ADDRESS) ?: return null
-        return Model(address, store.setting(MODEL) ?: return null, vault.read("model") ?: return null)
-    }
-
-    private fun modelPage(method: String, action: String?, data: JSONObject): JSONObject {
-        when {
-            action == "names" -> {
-                val (address, key) = modelKey(data)
-                return json("names" to list(trying { Model(address, "", key).names() }))
-            }
-            method == "PUT" -> {
-                val (address, key) = modelKey(data)
-                val name = data.text("name")?.trim()?.take(200).orEmpty().ifEmpty { throw Problem("Choose a model first.") }
-                val said = trying {
-                    Model(address, name, key).talk(listOf(Model.Turn("user", "Answer with the word ready.")), emptySet()) {}
-                }
-                if (said.text.isEmpty()) throw Problem("The model sent an empty answer. Choose another one.")
-                vault.save("model", key)
-                store.setting(ADDRESS, address)
-                store.setting(MODEL, name)
-            }
-            method == "DELETE" -> {
-                vault.clear("model")
-                store.setting(ADDRESS, null)
-                store.setting(MODEL, null)
-            }
-        }
-        val address = store.setting(ADDRESS)
-        return json(
-            "connected" to (model() != null), "address" to address, "host" to address?.let { Model.host(it) },
-            "name" to store.setting(MODEL),
-        )
-    }
-
-    private fun <T> trying(work: () -> T): T = try { work() } catch (trouble: ModelTrouble) { throw Problem(trouble.message!!) }
-
-    /** The address and key to use. A saved key only ever goes to the service it was saved for. */
-    private fun modelKey(data: JSONObject): Pair<String, String> {
-        val address = Model.address(data.text("address").orEmpty())
-            ?: throw Problem("That address doesn't look right. It starts with https:// and usually ends in /v1.")
-        val typed = data.text("key").orEmpty().trim().removePrefix("Bearer ").trim()
-        if (typed.isEmpty()) {
-            val saved = vault.read("model")?.takeIf { store.setting(ADDRESS)?.let { was -> Model.host(was) } == Model.host(address) }
-            return address to (saved ?: throw Problem("Paste your model key first."))
-        }
-        if (typed.any { it.code !in 33..126 } || typed.length !in 8..4096) throw Problem("That doesn't look like a key. Copy it again, without spaces.")
-        if (typed == vault.read("mika")) throw Problem(MIXED)
-        if (Model.looksLikeMika(typed) && !data.optBoolean("sure")) throw Problem(MIXED, 409)
-        return address to typed
+    private fun modelPage(method: String, id: String?, action: String?, data: JSONObject): JSONObject = when {
+        id == null && method == "POST" -> providers.save(null, data)
+        id == null && method == "PUT" -> providers.apply { switches = data.getBoolean("switch") }.page()
+        id == null -> providers.page()
+        id == "names" -> json("names" to list(providers.names(data)))
+        id == "stop" -> json("ok" to true).also { providers.stop() }
+        action == "test" -> providers.test(id)
+        action == "use" -> providers.use(id)
+        method == "PUT" -> providers.save(id, data)
+        method == "DELETE" -> providers.remove(id)
+        else -> throw Problem("Not found.", 404)
     }
 
     /* ---------- connecting Mika ---------- */
@@ -479,7 +464,7 @@ class Phone(
                 val key = Mika.keyIn(pasted)
                     ?: throw Problem("That doesn't look like Mika's access token. Copy it in Mika and paste it here.")
                 if (Model.looksLikeModel(key)) {
-                    throw Problem("That looks like a model key, not Mika's Access token. It goes in Settings, under Sally's model. I haven't sent it anywhere.")
+                    throw Problem("That looks like a model key, not Mika's Access token. It goes in Settings, under Model. I haven't sent it anywhere.")
                 }
                 // Mika's whole config also names the port.
                 val port = Mika.portIn(address.ifBlank { pasted.takeIf { "://" in it }.orEmpty() })
@@ -508,11 +493,9 @@ class Phone(
         const val MOST_TOOLS = 16
         const val MOST_RESULT = 12_000
         const val REMEMBERED = "remembered: "
+        const val INSTEAD = "instead of: "
         const val MOST_SKILL = 24_000
-        const val ADDRESS = "model_address"
-        const val MODEL = "model_name"
         const val NO_MODEL = "I can't chat yet: I have no AI model. "
-        const val MIXED = "That looks like Mika's Access token, not a model key. A model key comes from the service that runs your model. I haven't sent it anywhere."
         val TASK = Regex(
             "^\\s*(?:/tasks?\\b|(?:please\\s+)?start\\s+(?:a|this|these)\\s+tasks?\\b(?:\\s+to\\b)?)\\s*:?\\s*",
             RegexOption.IGNORE_CASE,

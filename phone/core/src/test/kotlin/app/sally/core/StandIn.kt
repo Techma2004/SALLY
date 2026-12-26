@@ -207,6 +207,56 @@ class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
     }
 }
 
+/** Answers in Gemini's own form, and turns the key down everywhere else, as Google does with an "AQ." key. */
+class StandInGoogle(val key: String = "AQ.made-up-key-for-this-test-0123456789") : AutoCloseable {
+    val asked = mutableListOf<JSONObject>()
+    @Volatile var refuse: Pair<Int, String>? = null
+    @Volatile var script: (JSONObject) -> List<JSONObject> = { listOf(said("Hello"), said(" there", "STOP")) }
+
+    private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
+        executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+        createContext("/v1beta") { call ->
+            val body = call.requestBody.readBytes().decodeToString()
+            val path = call.requestURI.path.removePrefix("/v1beta/")
+            fun send(status: Int, text: String) {
+                val bytes = text.toByteArray()
+                call.sendResponseHeaders(status, bytes.size.toLong())
+                call.responseBody.use { it.write(bytes) }
+            }
+            val no = refuse
+            when {
+                path.startsWith("openai/") -> send(400, """[{"error":{"code":400,"message":"Invalid Auth key.","status":"INVALID_ARGUMENT"}}]""")
+                call.requestHeaders.getFirst("x-goog-api-key") != key || call.requestHeaders.getFirst("Authorization") != null ->
+                    send(401, """{"error":{"code":401,"message":"API key not valid.","status":"UNAUTHENTICATED"}}""")
+                no != null -> send(no.first, """{"error":{"code":${no.first},"message":"${no.second}"}}""")
+                path == "models" -> send(
+                    200,
+                    """{"models":[{"name":"models/gemini-b","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-a","supportedGenerationMethods":["generateContent"]},{"name":"models/words","supportedGenerationMethods":["embedContent"]}]}""",
+                )
+                path == "models/gemini-a:streamGenerateContent" && call.requestURI.query == "alt=sse" -> {
+                    val request = JSONObject(body)
+                    asked += request
+                    call.responseHeaders.add("Content-Type", "text/event-stream")
+                    call.sendResponseHeaders(200, 0)
+                    call.responseBody.use { out -> script(request).forEach { out.write("data: $it\r\n\r\n".toByteArray()) } }
+                }
+                else -> send(404, """{"error":{"code":404,"message":"models/x is not found"}}""")
+            }
+        }
+        start()
+    }
+    val address get() = "http://127.0.0.1:${server.address.port}/v1beta/openai"
+    override fun close() = server.stop(0)
+
+    companion object {
+        fun part(part: JSONObject, end: String? = null) = json(
+            "candidates" to list(listOf(json("content" to json("role" to "model", "parts" to list(listOf(part))), "finishReason" to end))),
+            "usageMetadata" to json("promptTokenCount" to 100, "candidatesTokenCount" to 7, "thoughtsTokenCount" to 20, "totalTokenCount" to 127),
+        )
+        fun said(words: String, end: String? = null) = part(json("text" to words), end)
+    }
+}
+
 /**
  * An MCP server with a sign-in page, for tests. [old] speaks the form with a
  * handshake, and [locked] wants a sign-in.

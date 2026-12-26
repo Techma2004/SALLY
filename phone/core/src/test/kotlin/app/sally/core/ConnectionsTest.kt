@@ -34,7 +34,7 @@ class ConnectionsTest {
         if (ask("GET", "/model").getBoolean("connected").not()) {
             val was = service.script
             service.script = { listOf(StandInModel.text("ready"), "[DONE]") }
-            ask("PUT", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+            ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
             service.script = was
             service.asked.clear()
         }
@@ -217,8 +217,8 @@ class ConnectionsTest {
         for (bad in listOf("http://example.com/mcp", "https://me:pw@example.com/mcp", "https://localhost/mcp", "", "file:///etc")) {
             assertContains(ask("POST", "/connections", "address" to bad, status = 400).getString("detail"), "doesn't look right")
         }
-        vault.save("model", "sk-model-key-1")
-        assertContains(ask("POST", "/connections", "address" to "https://a.example/mcp", "key" to "sk-model-key-1", status = 400).getString("detail"), "model key")
+        ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+        assertContains(ask("POST", "/connections", "address" to "https://a.example/mcp", "key" to service.key, status = 400).getString("detail"), "model key")
     }
 
     @Test

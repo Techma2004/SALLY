@@ -27,7 +27,7 @@ class HabitsTest {
         return events.last()
     }
 
-    private fun connect() = ask("PUT", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
+    private fun connect() = ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
 
     @Test
     fun `she follows your wishes and remembers what you asked`() {
