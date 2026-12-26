@@ -303,6 +303,12 @@ The current web workspace includes:
 - live system/runtime information
 - response route and elapsed-time metadata
 
+### Background Tasks
+
+In the chat, write `/task` and then one job per line. SALLY answers at once, and the jobs carry on in the background while you chat. The **Tasks** page shows live steps and a Stop button.
+
+For now only a practice worker exists. It counts to ten and does nothing else. Tasks are saved in the SQLite database, so an unfinished practice task continues after a restart. `AGENT_MAX_SUBAGENTS` sets how many run at the same time.
+
 ### HTTP API
 
 FastAPI also exposes the underlying API. Useful endpoints include:
@@ -312,6 +318,10 @@ POST /chat
 GET  /conversations
 GET  /conversations/{conversation_id}
 GET  /tools
+POST /tasks
+GET  /tasks
+GET  /tasks/stream
+POST /tasks/{task_id}/stop
 GET  /memory
 GET  /memory/recent
 GET  /health

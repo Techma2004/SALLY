@@ -26,6 +26,9 @@ def main() -> None:
             host=settings.server.host,
             port=settings.server.port,
             reload=False,
+            # An open page keeps a live connection for tasks. Without a limit,
+            # Ctrl+C would wait for that page to be closed.
+            timeout_graceful_shutdown=2,
         )
         return
 

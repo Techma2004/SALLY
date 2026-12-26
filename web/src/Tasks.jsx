@@ -53,7 +53,7 @@ export function TaskCard({ task, onStop, startOpen = false }) {
     task.error || task.result || last?.text || "Waiting for a free place";
 
   return (
-    <article className={`task ${task.state}`}>
+    <article className={`task ${task.state}`} aria-live="off">
       <div className="task-top">
         <div className="task-main">
           <strong>{task.goal}</strong>
