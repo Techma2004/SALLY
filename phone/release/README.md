@@ -39,12 +39,17 @@ is saved and you have your two copies, run `rm sally-signing.pem`.
 
 Never send the key in a chat or a mail, and never add it to the repository.
 
+## Before the first version
+
+Push the tag `phone-app` on the commit of that version. The release with all the
+app files belongs to it, and it stays where it is afterwards.
+
 ## For each version
 
 1. Raise the number in `phone/version.txt`, and write what's new in
    `phone/whats-new.txt`, one line each.
 2. Push, and wait until the "Phone app" tests pass.
-3. Push a tag with that number, such as `phone-v0.2.0`.
+3. Push a tag with that number, such as `phone-v0.4.0`.
 4. The owner approves it under **Actions**, "Phone release".
 
 Saved data has steps of its own. When a version changes how something is

@@ -53,6 +53,8 @@ jobs:
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/phone/release/make-key.sh" && mv sally-signing.pem once.pem \
             && "$GITHUB_WORKSPACE/phone/release/make-key.sh" && mv sally-signing.pem stranger.pem)
           key="$RUNNER_TEMP/once.pem"
+          # The way a phone may paste it: no line breaks.
+          KEY="$(tr '\n' ' ' < "$key")" python3 phone/release/tidy-key.py "$key"
           here="-PsallyUpdates=http://127.0.0.1:8770"
           version="$(cat phone/version.txt)"
           newer="${version%.*}.$((${version##*.} + 1))"

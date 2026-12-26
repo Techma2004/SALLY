@@ -1,8 +1,8 @@
 name: Phone release
 
 # Puts a new version of the Android app where the app looks for updates. It
-# starts only when someone pushes a tag such as phone-v0.2.0, and then waits
-# until Edima approves it. phone/release/README.md has the steps.
+# starts only when someone pushes a tag such as phone-v0.4.0, and then waits
+# until the repository's owner approves it. phone/release/README.md has the steps.
 on:
   push:
     tags: ["phone-v*"]
@@ -12,6 +12,11 @@ permissions:
 
 concurrency:
   group: phone-release
+
+# "bash" by name also stops when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # Runs other people's build tools, so it never sees the key.
@@ -45,7 +50,7 @@ jobs:
           retention-days: 1
 
   # "phone-release" is an environment in the repository's settings. It holds
-  # the key and asks Edima before this job starts.
+  # the key and asks the owner before this job starts.
   release:
     needs: build
     runs-on: ubuntu-24.04
@@ -67,9 +72,9 @@ jobs:
         env:
           KEY: ${{ secrets.SALLY_SIGNING_KEY }}
         run: |
-          test -n "$KEY" || { echo "::error::The phone-release environment has no SALLY_SIGNING_KEY yet."; exit 1; }
-          umask 077
-          printf '%s\n' "$KEY" | tr -d '\r' > "$RUNNER_TEMP/key.pem"
+          test -d "$ANDROID_HOME/build-tools/35.0.0" \
+            || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" > /dev/null
+          python3 phone/release/tidy-key.py "$RUNNER_TEMP/key.pem"
           apk="sally-$(cat phone/version.txt).apk"
           phone/release/sign.sh "$RUNNER_TEMP/key.pem" app-release-unsigned.apk "$apk" | tee signer.txt
           rm "$RUNNER_TEMP/key.pem"
@@ -86,8 +91,9 @@ jobs:
             test "$(jq .code update.json)" -gt "$(jq .code last/update.json)" \
               || { echo "::error::Raise phone/version.txt first."; exit 1; }
           else
-            gh release create phone-app --target "$GITHUB_SHA" --prerelease --title "Sally for Android" \
-              --notes "Download the newest sally-….apk below. Later versions arrive in Sally, under Settings, App updates."
+            # The tag "phone-app" is pushed by hand once: this job may not make a tag on new workflow files.
+            gh release create phone-app --verify-tag --prerelease --title "Sally for Android" \
+              --notes-file phone/release/release-notes.md
           fi
           # The list goes last, so it never names a file that isn't there yet.
           gh release upload phone-app "$apk"
