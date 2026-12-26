@@ -208,7 +208,7 @@ The Telegram adapter uses the same runtime:
 uv run python main.py telegram
 ```
 
-Telegram credentials must be configured in the environment used by the adapter.
+Add your own bot's token and the Telegram IDs that may use it in **Settings**, **Integrations**. Both stay on your computer.
 
 ### Web Interface
 
