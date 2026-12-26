@@ -2,7 +2,7 @@
 
 The web UI edits ``.env``. Only the keys listed here can be changed; secrets
 are write-only (their values are never sent back); anything that decides who
-can reach SALLY (host, port, API key) stays editable by hand only. Values are
+can reach this server (host, port, API key) stays editable by hand only. Values are
 validated, written atomically, and take effect on the next start.
 """
 
@@ -24,7 +24,7 @@ from core.config import PROJECT_ROOT
 ENV_PATH = PROJECT_ROOT / ".env"
 MODELS_DIR = PROJECT_ROOT / "models"
 
-# Changing these from a browser would change who can reach SALLY, so they
+# Changing these from a browser would change who can reach this server, so they
 # are deliberately not editable here.
 LOCKED_KEYS = ("SALLY_API_KEY", "HOST", "PORT", "MEMORY_DB_PATH")
 
@@ -48,6 +48,8 @@ class Field:
     max: float | None = None
     step: float | None = None
     running: Any = None  # callable(settings) -> value; None means read os.environ
+    pattern: str = ""  # what a secret must look like; error says so in words
+    error: str = ""
 
 
 def _attr(path: str):
@@ -120,7 +122,14 @@ FIELDS: tuple[Field, ...] = (
           running=_attr("integrations.openweather_api_key")),
     Field("NEWS_API_KEY", "NewsAPI key", "Integrations", "secret",
           "For news headlines.", running=_attr("integrations.news_api_key")),
-    Field("TELEGRAM_BOT_TOKEN", "Telegram bot token", "Integrations", "secret", ""),
+    Field("TELEGRAM_BOT_TOKEN", "Telegram bot token", "Integrations", "secret",
+          "For your own bot. Telegram's @BotFather makes one and gives you its token."),
+    Field("TELEGRAM_ALLOWED_IDS", "Telegram IDs that may use the bot", "Integrations", "secret",
+          "The bot answers only these people, and nobody while this is empty. Put commas "
+          "between several IDs. To see your own in Telegram Desktop, open Settings, Advanced, "
+          "Experimental settings, turn on Show Peer IDs in Profile, and open your profile.",
+          pattern=r"\d{1,20}( *, *\d{1,20})*",
+          error="Use only numbers, with commas between them."),
     Field("WHATSAPP_ENABLED", "WhatsApp enabled", "Integrations", "bool", ""),
     Field("WHATSAPP_ACCESS_TOKEN", "WhatsApp access token", "Integrations", "secret", ""),
     Field("WHATSAPP_PHONE_NUMBER_ID", "WhatsApp phone number ID", "Integrations", "text", ""),
@@ -281,6 +290,8 @@ def validate(updates: dict[str, Any]) -> dict[str, str]:
         elif field.kind == "secret":
             if len(text) > 400:
                 errors[key] = "Too long."
+            elif text and field.pattern and not re.fullmatch(field.pattern, text, re.ASCII):
+                errors[key] = field.error
             else:
                 clean[key] = text
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 
 from .gateway import Gateway
@@ -17,14 +18,13 @@ def _allowed_ids() -> set[int]:
 
 
 def _is_allowed(user_id: int) -> bool:
-    allowed = _allowed_ids()
-
-    return not allowed or user_id in allowed
+    return user_id in _allowed_ids()
 
 
 def run_telegram(gateway: Gateway | None = None) -> None:
     try:
         from telegram import Update
+        from telegram.error import InvalidToken
         from telegram.ext import (
             Application,
             CommandHandler,
@@ -45,6 +45,9 @@ def run_telegram(gateway: Gateway | None = None) -> None:
         raise RuntimeError(
             "TELEGRAM_BOT_TOKEN is not configured."
         )
+
+    # Each request's address holds the token, so keep it out of the logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     gateway = gateway or Gateway()
 
@@ -107,4 +110,17 @@ def run_telegram(gateway: Gateway | None = None) -> None:
     )
 
     print("SALLY Telegram gateway running.")
-    app.run_polling()
+
+    if not _allowed_ids():
+        print(
+            "She answers nobody yet. Add your Telegram ID in Settings, "
+            "Integrations, then start her again."
+        )
+
+    try:
+        app.run_polling()
+    except InvalidToken:
+        # Telegram's own error repeats the token.
+        raise RuntimeError(
+            "Telegram refused the bot token. Check it in Settings, Integrations."
+        ) from None
