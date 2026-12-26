@@ -41,3 +41,6 @@ fun java.io.InputStream.start(most: Int): String {
 }
 
 fun list(items: Iterable<Any?>): JSONArray = JSONArray().also { for (item in items) it.put(item) }
+
+/** Its field names. Android has no keySet here. */
+fun JSONObject.fields(): List<String> = keys().asSequence().toList()

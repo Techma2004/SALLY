@@ -16,19 +16,19 @@ class Skills(private val db: Db, private val project: Project) {
         val source: String, val pin: String?, val licence: String, val closed: Boolean, val tools: String?,
     ) {
         fun shown() = json(
-            "name" to name, "about" to about, "text" to text, "files" to list(files.keySet().sorted()), "left" to list(left),
+            "name" to name, "about" to about, "text" to text, "files" to list(files.fields().sorted()), "left" to list(left),
             "source" to source, "licence" to licence, "closed" to closed, "tools" to tools, "mark" to mark,
         )
 
         /** Changes when anything in it changes, so you install exactly what you saw. */
-        val mark = MessageDigest.getInstance("SHA-256").digest("$name\n$about\n$text\n${files.keySet().sorted().map { files.getString(it) }}".toByteArray())
+        val mark = MessageDigest.getInstance("SHA-256").digest("$name\n$about\n$text\n${files.fields().sorted().map { files.getString(it) }}".toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
 
     fun all(): List<JSONObject> = rows().map {
         json(
             "id" to it["id"], "name" to it["name"], "about" to it["about"], "text" to it["text"], "source" to it["source"],
-            "licence" to it["licence"], "on" to (it.long("active") == 1L), "plugin" to it["plugin"], "files" to list(JSONObject(it.text("files")!!).keySet().sorted()),
+            "licence" to it["licence"], "on" to (it.long("active") == 1L), "plugin" to it["plugin"], "files" to list(JSONObject(it.text("files")!!).fields().sorted()),
         )
     }
 
@@ -44,7 +44,7 @@ class Skills(private val db: Db, private val project: Project) {
         val row = rows().firstOrNull { it.long("active") == 1L && it.text("name") == name } ?: return null
         val files = JSONObject(row.text("files")!!)
         if (!file.isNullOrBlank()) return files.text(file.removePrefix("./")) ?: "This skill has no file with that name."
-        return row.text("text")!! + if (files.length() == 0) "" else "\n\nIts other files: ${files.keySet().sorted().joinToString()}"
+        return row.text("text")!! + if (files.length() == 0) "" else "\n\nIts other files: ${files.fields().sorted().joinToString()}"
     }
 
     /* ---------- your own ---------- */
@@ -94,7 +94,7 @@ class Skills(private val db: Db, private val project: Project) {
 
     /** Whether what's there now is what you have. */
     fun same(row: Map<String, Any?>, found: Found) =
-        found.text == row.text("text") && found.about == row.text("about") && found.files.similar(JSONObject(row.text("files")!!))
+        found.text == row.text("text") && found.about == row.text("about") && JSONObject(row.text("files")!!).let { had -> had.fields().toSet() == found.files.fields().toSet() && had.fields().all { had.get(it) == found.files.get(it) } }
 
     fun folder(version: Project.Version, path: String): Found {
         val root = if (path.isEmpty()) "" else "$path/"

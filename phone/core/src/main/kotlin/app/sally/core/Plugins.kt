@@ -147,7 +147,7 @@ class Plugins(private val db: Db, private val skills: Skills, private val connec
         val listed = about.optJSONObject("mcpServers") ?: if (".mcp.json" in inside) read(version.read("$root.mcp.json")).let { it.optJSONObject("mcpServers") ?: it } else JSONObject()
         val servers = mutableListOf<Server>()
         val left = mutableListOf<String>()
-        for (name in listed.keySet().sorted()) {
+        for (name in listed.fields().sorted()) {
             val one = listed.optJSONObject(name) ?: continue
             val address = one.text("url")?.takeIf { '$' !in it }?.let(Connections::address)
             if (address == null) left += "The connection $name, which runs as a program on a computer" else servers += Server(name, address, one.has("headers"))
