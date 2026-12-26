@@ -11,7 +11,8 @@ import threading
 import time
 
 from emulator import (
-    APP, adb, back, fields, fill, give, hide_keyboard, launch, log_is_clean, picture, screen, see, settings, shell, tap, write,
+    APP, adb, back, fields, fill, give, hide_keyboard, launch, log_is_clean, pick, picture, screen, see, settings,
+    shell, tap, write,
 )
 from stand_in import KEY, Mika
 from stand_in_model import KEY as MODEL_KEY, Model
@@ -82,20 +83,15 @@ assert mika.answers == ["The second"], mika.answers
 
 # Sally's own model: set it up, talk, and let it propose jobs.
 settings("Sally's model")
-tap("Choose the one")
-time.sleep(1)
-shell("input swipe 540 1800 540 300 200")
-time.sleep(1)
-tap("Another service")
+pick(0, "Another service")
 fill("Address", "http://127.0.0.1:8766/v1")
 fill("Model key", KEY)
-tap("Show its models")
+tap("Get the newest list")
 see("Mika's Access token, not a model key")
 assert not model.asked
 fill("Model key", MODEL_KEY)
-tap("Show its models")
-tap("Choose one of 2")
-time.sleep(1)
+tap("Get the newest list")
+see("has 2 models")
 tap("pretend-big")
 picture("m1-model")
 tap("Test and save")

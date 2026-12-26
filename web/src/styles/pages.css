@@ -140,3 +140,7 @@
 .how { display: grid; gap: 10px; margin: 4px 0 16px; padding-left: 22px; line-height: 1.45; }
 .how li::marker { color: var(--muted); }
 .worked { margin-top: 12px; color: var(--track); font-weight: 500; }
+.model-names { margin-top: 8px; }
+.model-names li { padding: 0; }
+.model-names .row { width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; }
+.licence { margin-top: 8px; font-size: 13px; white-space: pre-line; }

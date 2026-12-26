@@ -145,6 +145,11 @@ class Model(private val address: String, private val name: String, private val k
             line.readTimeout = 120_000
             line.setRequestProperty("Authorization", "Bearer $key")
             line.setRequestProperty("User-Agent", "Sally")
+            if (body == null && host(address) == "api.anthropic.com") {
+                // Its list of models only takes the key this way.
+                line.setRequestProperty("x-api-key", key)
+                line.setRequestProperty("anthropic-version", "2023-06-01")
+            }
             line.setRequestProperty("Accept", if (body == null) "application/json" else "text/event-stream, application/json")
             if (body != null) {
                 val bytes = body.toString().toByteArray()

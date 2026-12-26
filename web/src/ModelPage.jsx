@@ -1,32 +1,20 @@
 // The online model Sally talks with. Only the Android app has this page: on a
 // PC the model is a file on the PC.
 import { useEffect, useState } from "react";
+import LIST from "./models.json";
 import { api, post } from "./lib.js";
 import { Loading, Panel } from "./ui.jsx";
 
-// The services that both Mika and Sally can use with one key. Their addresses
-// come from Mika's own list, or from the service's page for this kind of use.
-const SERVICES = [
-  ["OpenAI", "https://api.openai.com/v1"],
-  ["Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"],
-  ["Anthropic", "https://api.anthropic.com/v1"],
-  ["DeepSeek", "https://api.deepseek.com"],
-  ["OpenRouter", "https://openrouter.ai/api/v1"],
-  ["Groq", "https://api.groq.com/openai/v1"],
-  ["Mistral", "https://api.mistral.ai/v1"],
-  ["xAI (Grok)", "https://api.x.ai/v1"],
-  ["Qwen (Alibaba)", "https://dashscope.aliyuncs.com/compatible-mode/v1"],
-  ["Kimi (Moonshot)", "https://api.moonshot.cn/v1"],
-  ["GLM (Zhipu)", "https://open.bigmodel.cn/api/paas/v4"],
-  ["MiniMax", "https://api.minimax.cn/v1"],
-  ["SiliconFlow", "https://api.siliconflow.cn/v1"],
-  ["StepFun", "https://api.stepfun.com/v1"],
-  ["Volcengine Ark", "https://ark.cn-beijing.volces.com/api/v3"],
-  ["Tencent Hunyuan", "https://tokenhub.tencentmaas.com/v1"],
-  ["Baidu Qianfan", "https://qianfan.baidubce.com/v2"],
-  ["OpenCode Go", "https://opencode.ai/zen/go/v1"],
-];
+const SERVICES = LIST.services;
 const OTHER = "Another service";
+const FEW = 6;
+
+// Some keys say where they are from by how they start. A plain "sk-" doesn't.
+const STARTS = [
+  ["sk-or-", "OpenRouter"], ["sk-ant-", "Anthropic"], ["sk-proj-", "OpenAI"], ["gsk_", "Groq"], ["AIza", "Google Gemini"],
+  ["xai-", "xAI Grok"], ["nvapi-", "Nvidia"], ["hf_", "Hugging Face"],
+];
+const find = (name) => SERVICES.find((service) => service.name === name);
 
 export function ModelPage({ model, onChange, ask }) {
   const [form, setForm] = useState(null);
@@ -36,9 +24,9 @@ export function ModelPage({ model, onChange, ask }) {
 
   useEffect(() => {
     if (!model || form) return;
-    const known = SERVICES.find(([, address]) => address === model.address);
+    const known = SERVICES.find((service) => service.address === model.address);
     setForm({
-      service: known?.[0] || (model.address ? OTHER : ""),
+      service: known?.name || (model.address ? OTHER : ""),
       address: model.address || "", name: model.name || "", key: "",
     });
   }, [model]);
@@ -49,6 +37,14 @@ export function ModelPage({ model, onChange, ask }) {
     setForm((now) => ({ ...now, ...patch }));
     setWord(null);
   };
+  const choose = (service) => {
+    setNames(null);
+    put({ service, address: find(service)?.address || "", name: "" });
+  };
+  // The service's own list once you asked for it, and the saved one until then.
+  const all = names || find(form.service)?.models || [];
+  const typed = form.name.trim().toLowerCase();
+  const matches = all.includes(form.name.trim()) ? [] : all.filter((name) => name.toLowerCase().includes(typed));
   const host = form.address.replace(/^https?:\/\//, "").split("/")[0];
 
   const run = async (what, call, done) => {
@@ -62,11 +58,13 @@ export function ModelPage({ model, onChange, ask }) {
       setBusy("");
     }
   };
-  const find = (sure) =>
+  const getNames = (sure) =>
     run("names", () => post("/model/names", { ...form, sure }), ({ names: found }) => {
-      setNames(found);
-      if (!found.length) setWord({ good: true, text: "This service has no list. Type the model's name below." });
-      else if (!found.includes(form.name)) put({ name: "" });
+      if (found.length) setNames(found);
+      setWord({
+        good: true,
+        text: found.length ? `${host} has ${found.length} models for this key.` : "This service has no list of its own. Choose a saved one, or type a name.",
+      });
     });
   const save = (sure) =>
     run("save", () => post("/model", { ...form, sure }, "PUT"), (next) => {
@@ -100,16 +98,12 @@ export function ModelPage({ model, onChange, ask }) {
           Service
           <select
             value={form.service}
-            onChange={(event) => {
-              const service = event.target.value;
-              setNames(null);
-              put({ service, address: SERVICES.find(([name]) => name === service)?.[1] || "", name: "" });
-            }}
+            onChange={(event) => choose(event.target.value)}
           >
             <option value="" disabled>
               Choose the one your key is from
             </option>
-            {SERVICES.map(([name]) => <option key={name}>{name}</option>)}
+            {SERVICES.map(({ name }) => <option key={name}>{name}</option>)}
             <option>{OTHER}</option>
           </select>
         </label>
@@ -132,47 +126,55 @@ export function ModelPage({ model, onChange, ask }) {
           <input
             type="password"
             value={form.key}
-            onChange={(event) => put({ key: event.target.value })}
+            onChange={(event) => {
+              const key = event.target.value;
+              const from = STARTS.find(([start]) => key.trim().startsWith(start));
+              if (from && !form.service) choose(from[1]);
+              put({ key });
+            }}
             placeholder={model.connected ? "Saved on this phone" : "Paste it here"}
             autoComplete="off"
           />
         </label>
         <p className="muted foot">
-          It comes from the service&rsquo;s own website, and it isn&rsquo;t Mika&rsquo;s Access token.
+          In Mika it stands beside the service&rsquo;s name, where you set up her model. It
+          isn&rsquo;t Mika&rsquo;s Access token.
           If you signed in to a service inside Mika with an account, there is no key to reuse:
           make one on the service&rsquo;s website, or choose another service.
         </p>
 
-        <div className="actions">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => find(false)}
-            disabled={Boolean(busy) || !form.address || (!form.key.trim() && !model.connected)}
-          >
-            {busy === "names" ? "Looking…" : "Show its models"}
-          </button>
-        </div>
-
         <label className="field">
           Model
-          {names?.length ? (
-            <select value={form.name} onChange={(event) => put({ name: event.target.value })}>
-              <option value="" disabled>
-                Choose one of {names.length}
-              </option>
-              {names.map((name) => <option key={name}>{name}</option>)}
-            </select>
-          ) : (
-            <input
-              value={form.name}
-              onChange={(event) => put({ name: event.target.value })}
-              placeholder="Its exact name"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-          )}
+          <input
+            value={form.name}
+            onChange={(event) => put({ name: event.target.value })}
+            placeholder={all.length ? "Choose below, or type to search" : "Its exact name"}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
         </label>
+        {matches.length > 0 && (
+          <ul className="rows model-names">
+            {matches.slice(0, FEW).map((name) => (
+              <li key={name}>
+                <button type="button" className="row" onClick={() => put({ name })}>
+                  {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {matches.length > FEW && <p className="muted">{matches.length - FEW} more. Type part of a name to find one.</p>}
+        {form.address && !names && (
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => getNames(false)}
+            disabled={Boolean(busy) || (!form.key.trim() && !model.connected)}
+          >
+            {busy === "names" ? "Looking…" : `Get the newest list from ${host}`}
+          </button>
+        )}
 
         {word?.text && (
           <p className={word.good ? "worked enter" : "problem enter"} role={word.good ? "status" : "alert"}>
@@ -181,7 +183,7 @@ export function ModelPage({ model, onChange, ask }) {
         )}
         <div className="actions">
           {word?.sure ? (
-            <button type="button" className="secondary" onClick={() => (word.sure === "save" ? save(true) : find(true))}>
+            <button type="button" className="secondary" onClick={() => (word.sure === "save" ? save(true) : getNames(true))}>
               It is my model key
             </button>
           ) : (
@@ -201,6 +203,11 @@ export function ModelPage({ model, onChange, ask }) {
         {host ? `Your chat messages go to ${host}, and to no one else. ` : "Your chat messages go to the service you choose. "}
         What Mika finds stays on this phone unless you agree to send it.
       </p>
+      <details className="muted foot">
+        <summary>Where the saved list comes from</summary>
+        <p>The services and models come from models.dev, an open list on GitHub.</p>
+        <p className="licence">{LIST.licence}</p>
+      </details>
     </Panel>
   );
 }

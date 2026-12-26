@@ -95,6 +95,20 @@ def fill(label, text):
     hide_keyboard()
 
 
+def pick(at, option):
+    """Chooses from the nth list on the screen. Android shows its choices in a window of its own."""
+    _, x, y, _ = [item for item in screen() if "Spinner" in item[3]][at]
+    shell(f"input tap {x} {y}")
+    time.sleep(1.5)
+    for _ in range(12):
+        if any(item[0] == option for item in screen()):
+            return tap(option, exact=True, last=True)
+        shell("input swipe 540 1700 540 700 300")
+        time.sleep(1)
+    picture("missing")
+    raise AssertionError(f"No {option!r} in the list")
+
+
 def settings(page):
     """Opens a page in Settings. The drawer may still be open from the last time."""
     if any("Open your channels" in item[0] for item in screen()):
