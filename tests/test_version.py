@@ -27,7 +27,7 @@ def test_health_and_api_docs_report_the_same_version():
 
 
 def test_no_version_environment_override_remains():
-    for name in (".env.example", "README.md"):
+    for name in (".env.example", "docs/pc.md"):
         text = (ROOT / name).read_text()
         assert not re.search(r"^SALLY_VERSION=", text, re.MULTILINE), name
 
