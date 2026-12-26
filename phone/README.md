@@ -1,15 +1,16 @@
 # Sally on Android
 
 The same screens as on a PC, running on the phone itself. Jobs go to
-[Mika](https://github.com/wangzan101/Mika) on the same phone. There is no AI
-model inside the app.
+[Mika](https://github.com/wangzan101/Mika) on the same phone. To chat,
+Sally uses an online model that you choose in Settings, with your own key. What
+Mika finds stays on the phone unless you agree to send it to that model.
 
 | Folder | What it is |
 | --- | --- |
-| `core` | Sally's own rules, storage and link to Mika, as plain Kotlin. `android/gradlew -p core test` tests it on any computer. |
+| `core` | Sally's own rules, storage, and links to Mika and the model, as plain Kotlin. `android/gradlew -p core test` tests it on any computer. |
 | `android` | The app around it: the screen, Android's storage, notifications. |
 | `web` | Connects the screens in `../web/src` to the core. |
-| `test` | A pretend Mika, and scripts that tap through the app on an emulator. |
+| `test` | A pretend Mika, a pretend model, and scripts that tap through the app on an emulator. |
 | `release` | How a version is signed and put where phones find it. |
 
 GitHub builds and tests the app on every push to `feat/phone-app`. Those builds

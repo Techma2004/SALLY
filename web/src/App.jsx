@@ -90,6 +90,7 @@ function App() {
   const [taskSheet, setTaskSheet] = useState(false);
   const [mikaSheet, setMikaSheet] = useState(false);
   const [mika, setMika] = useState(null);
+  const [model, setModel] = useState(null);
   const [settings, setSettings] = useState({ open: false, panel: "" });
   const [menu, setMenu] = useState(NO_MENU);
   const [finding, setFinding] = useState(false);
@@ -111,6 +112,11 @@ function App() {
   const fail = (err) => setError(err.message);
   const say = (text) => setWord({ text });
   const workers = listWorkers(mika);
+  // An address in an answer opens only after you've seen all of it.
+  const openLink = async (address) => {
+    const yes = await ask({ title: "Open this address?", text: address, action: "Open it" });
+    if (yes) (PHONE ? PHONE.open(address) : window.open(address, "_blank", "noopener,noreferrer"));
+  };
 
   const refreshStatus = () =>
     Promise.all([api("/health"), api("/system/stats")])
@@ -134,7 +140,10 @@ function App() {
 
     refreshStatus().catch(() => {});
     lookInbox();
-    if (PHONE) api("/mika").then(setMika, fail);
+    if (PHONE) {
+      api("/mika").then(setMika, fail);
+      api("/model").then(setModel, fail);
+    }
     chat.load().catch((err) => !cancelled && err.message !== OFFLINE && fail(err));
 
     const poll = () => {
@@ -350,7 +359,22 @@ function App() {
           conversation_id: chat.id, message_id: answer.id,
         }).catch(fail);
     },
+    // Your yes to send one result to the model, for one answer.
+    onShare: (answer, ids) => {
+      const question = chat.messages[chat.messages.indexOf(answer) - 1];
+      if (question?.role === "user") chat.send(question.content, { retry: answer, share: ids });
+    },
+    onForget: async (task) => {
+      const yes = await ask({
+        title: "Delete this result?",
+        text: "Its steps and result go from this phone's Sally. The job stays in the list. Mika keeps her own copy in her app.",
+        action: "Delete it",
+      });
+      if (yes) api(`/tasks/${encodeURIComponent(task.id)}/forget`, { method: "POST" }).catch(fail);
+    },
+    onModel: () => openSettings("model"),
     mika: Boolean(mika?.connected),
+    model,
     onAgain: (task) =>
       post("/tasks", {
         goal: task.goal, user_id: userId, worker: task.worker, channel: task.channel,
@@ -433,7 +457,7 @@ function App() {
   );
 
   return (
-    <Shell.Provider value={{ openDrawer, say }}>
+    <Shell.Provider value={{ openDrawer, say, openLink }}>
       <div className={out ? "shell out" : "shell"} data-move={move || undefined}>
         <Side
           chat={chat}
@@ -534,6 +558,8 @@ function App() {
           online={online}
           onRefresh={reconnect}
           mika={mika}
+          model={model}
+          onModel={setModel}
           onMika={() => {
             closeSettings();
             setMikaSheet(true);

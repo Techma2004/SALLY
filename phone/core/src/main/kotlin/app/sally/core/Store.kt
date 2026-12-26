@@ -103,23 +103,30 @@ class Store(private val db: Db) {
         return made
     }
 
-    fun say(chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null): Long {
+    fun say(chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null, ms: Long? = null): Long {
         val now = nowText()
         db.run("UPDATE chats SET updated_at = ? WHERE id = ?", now, chatId)
         return db.insert(
-            "INSERT INTO messages (chat_id, role, content, reply_to, route, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            chatId, role, content, replyTo, route, now,
+            "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            chatId, role, content, replyTo, route, ms, now,
         )
     }
 
-    /** The question an old answer replies to. The old answer goes. */
-    fun forgetAnswer(chatId: String, answerId: Long): Long {
-        val question = db.rows(
-            "SELECT id FROM messages WHERE chat_id = ? AND role = 'user' AND id < ? ORDER BY id DESC LIMIT 1",
-            chatId, answerId,
-        ).firstOrNull()?.long("id") ?: throw Problem("That answer can't be tried again.")
+    /** The question that an answer replies to. */
+    fun question(chatId: String, answerId: Long): Long = db.rows(
+        "SELECT id FROM messages WHERE chat_id = ? AND role = 'user' AND id < ? ORDER BY id DESC LIMIT 1",
+        chatId, answerId,
+    ).firstOrNull()?.long("id") ?: throw Problem("That answer can't be tried again.")
+
+    /** An old answer goes once a new one has come. Its jobs stay in Tasks. */
+    fun forgetAnswer(chatId: String, answerId: Long) {
         db.run("DELETE FROM messages WHERE id = ? AND chat_id = ? AND role = 'assistant'", answerId, chatId)
-        return question
+    }
+
+    /** A message that got no answer. A chat that was made only for it goes too. */
+    fun takeBack(chatId: String, messageId: Long, made: Boolean) {
+        db.run("DELETE FROM messages WHERE id = ? AND chat_id = ?", messageId, chatId)
+        if (made) db.run("DELETE FROM chats WHERE id = ?", chatId)
     }
 
     fun react(id: Long, reaction: String?) =

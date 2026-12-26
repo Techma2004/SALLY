@@ -103,6 +103,8 @@
 .stops { margin-top: 12px; }
 .stops li { position: relative; display: flex; justify-content: space-between; gap: 14px; padding-left: 30px; }
 .stops span { min-width: 0; overflow-wrap: anywhere; }
+.step { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.step code { display: block; margin-top: 2px; color: var(--muted); font: 14px var(--mono); }
 .stops time { flex: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .stops li::after { content: ""; position: absolute; top: 5px; left: 1px; width: 14px; height: 14px; background: var(--track); border-radius: 50%; }
 .stops li:not(:last-child) { padding-bottom: 18px; }
@@ -152,3 +154,9 @@
 
 /* A worker's own question */
 .options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* A result in the chat */
+.job-result { grid-column: 1 / -1; min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.job-start { max-height: 19em; overflow: hidden; line-height: 1.5; }
+.job-start.more { mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent); }
+.job-result .secondary { margin-top: 8px; }

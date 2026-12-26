@@ -48,10 +48,12 @@ class UpkeepTest {
     @Test
     fun `data from the first app, which had no number, is kept`() {
         val db = TestDb()
-        Store(db).addNote("Old", "note", false)
+        Upkeep(db, Upkeep.STEPS.take(1)).moveForward()
+        db.run("INSERT INTO notes (title, text, created_at) VALUES ('Old', 'note', 'then')")
         db.run("PRAGMA user_version = 0")
         assertEquals(1, Store(db).notes("").size)
-        assertEquals(listOf("before-step-1"), db.copies)
+        assertEquals("before-step-1", db.copies.first())
+        assertEquals(Upkeep.STEPS.size, version(db))
     }
 
     @Test

@@ -5,6 +5,7 @@ import {
 import { clock, copy, share } from "./lib.js";
 import { flyFrom } from "./motion.js";
 import { PHONE } from "./phone.js";
+import { Rich } from "./Rich.jsx";
 import { TaskCard } from "./Tasks.jsx";
 import { Sheet } from "./ui.jsx";
 
@@ -33,7 +34,8 @@ function routeLabel(route) {
   if (kind === "memory") return target === "save" ? "Saved to memory" : "From memory";
   if (kind === "tool") return `Used ${target.replace(/_/g, " ")}`;
   if (kind === "agent") return `${target.charAt(0).toUpperCase()}${target.slice(1)} agent`;
-  if (kind === "task" || kind === "handover") return "";
+  if (kind === "task" || kind === "handover" || kind === "share") return "";
+  if (kind === "model") return target;
 
   return `${kind}: ${target}`;
 }
@@ -45,92 +47,7 @@ function formatElapsed(ms) {
 
 /* ---------- what a message says ---------- */
 
-function CodeBlock({ code }) {
-  const [copied, setCopied] = useState(false);
-
-  const newline = code.indexOf("\n");
-  const first = newline >= 0 ? code.slice(0, newline).trim() : "";
-  const hasLanguage = newline >= 0 && /^[\w+#.-]{1,20}$/.test(first);
-  const body = (hasLanguage ? code.slice(newline + 1) : code).replace(/\n$/, "");
-
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(body);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard can be unavailable on insecure origins.
-    }
-  };
-
-  return (
-    <div className="code-block">
-      <div className="code-block-bar">
-        <span>{hasLanguage ? first : "code"}</span>
-        <button type="button" onClick={onCopy} aria-label="Copy code">
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre>
-        <code>{body}</code>
-      </pre>
-    </div>
-  );
-}
-
-/** While an answer arrives each word is its own piece, so it can fade in. */
-const words = (text) =>
-  text.split(/(\s+)/).map((word, at) =>
-    word.trim() ? (
-      <span className="word" key={at}>
-        {word}
-      </span>
-    ) : (
-      word
-    )
-  );
-
-function InlineText({ text, streaming }) {
-  return text
-    .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)
-    .map((piece, index) => {
-      if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) {
-        return (
-          <code className="inline-code" key={index}>
-            {piece.slice(1, -1)}
-          </code>
-        );
-      }
-
-      if (piece.length > 4 && piece.startsWith("**") && piece.endsWith("**")) {
-        return <strong key={index}>{piece.slice(2, -2)}</strong>;
-      }
-
-      return streaming ? <span key={index}>{words(piece)}</span> : piece;
-    });
-}
-
-// Tiny, dependency-free renderer: fenced code, `inline code`, **bold**.
-// Everything is rendered as React text nodes, never as raw HTML.
-function MessageContent({ text, streaming }) {
-  const parts = text.split("```");
-
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <CodeBlock code={part} key={index} />
-        ) : (
-          <InlineText text={part} streaming={streaming} key={index} />
-        )
-      )}
-      {streaming && <span className="stream-cursor" aria-hidden="true" />}
-    </>
-  );
-}
-
-const plain = (text) => text.replace(/```\w*\n?|[`*]/g, "").replace(/\s+/g, " ").trim();
+const plain = (text) => text.replace(/```\w*\n?|[`*]|^#+ /gm, "").replace(/\s+/g, " ").trim();
 
 /** The message being answered: a short line that ends in a stop. */
 export function Quote({ item, onOpen, children }) {
@@ -199,7 +116,12 @@ function sourceOf(item) {
   if (kind === "tool") return `${label}. The answer comes from that tool, not from the model's guess.`;
   if (kind === "memory") return "This comes from what Sally saved about you.";
   if (kind === "task") return "Sally's job list answered this.";
-  if (kind === "handover") return "Sally wrote this from a fixed rule. There is no AI model in this app.";
+  if (kind === "handover") return "Sally wrote this from a fixed rule, without an AI model.";
+  if (kind === "share") return "Sally wrote this from a fixed rule. Nothing Mika found was sent.";
+  if (kind === "model") {
+    const [, host, rest] = item.route.match(/\(([^)]*)\)(.*)/) || [];
+    return `${label} wrote this. Your message went to ${host}${rest ? ", with the result you agreed to send" : ""}. Check anything important.`;
+  }
   if (kind === "agent") return `${label}. The model wrote this, so check anything important.`;
   if (kind) return "The model on your PC wrote this from what it learned. It has no web sources, so check anything important.";
   return "Sally only keeps the source of an answer until you close the page, so she can't say where this older one came from.";
@@ -325,7 +247,7 @@ export function LiftedMessage({ lifted, onClose, onReact, onReply, onSources, sa
             </div>
           )}
           <div className="lifted" ref={bodyRef}>
-            <MessageContent text={item.content} />
+            {item.role === "user" ? item.content : <Rich text={item.content} />}
           </div>
           <ul className="menu-list lift-menu">
             {actions.map(([label, Icon, run]) => (
@@ -380,7 +302,7 @@ export function Message({
         {more}
         <div className={`said${item.from ? "" : item.fresh ? " fresh" : ""}${lit ? " lit" : ""}`} ref={ref} {...hold}>
           {item.reply_to != null && <Quote item={quoted} onOpen={() => onJump(item.reply_to)} />}
-          <MessageContent text={item.content} />
+          {item.content}
           {reaction}
         </div>
       </div>
@@ -408,18 +330,30 @@ export function Message({
       data-message={item.id}
     >
       <div className={lit ? "text lit" : "text"} ref={ref} {...hold}>
-        <MessageContent text={item.content} streaming={item.streaming} />
+        <Rich text={item.content} streaming={item.streaming} />
         {reaction}
       </div>
 
       {started.map((task) => (
-        <TaskCard key={task.id} task={task} current={task.id === jobs.item} {...jobs} />
+        <TaskCard key={task.id} full task={task} current={task.id === jobs.item} {...jobs} />
       ))}
 
       {item.route === "handover" && !item.streaming && !started.length && (
         <div className="actions">
           <button className="secondary" onClick={() => jobs.onHand(item)}>
             {jobs.mika ? "Give it to Mika" : "Connect Mika"}
+          </button>
+          {!jobs.model?.connected && (
+            <button className="secondary" onClick={jobs.onModel}>
+              Add a model
+            </button>
+          )}
+        </div>
+      )}
+      {item.route?.startsWith("share → ") && !item.streaming && newest && (
+        <div className="actions">
+          <button className="secondary" onClick={() => jobs.onShare(item, item.route.slice(8).split(" "))}>
+            Send it to {jobs.model?.host} once
           </button>
         </div>
       )}

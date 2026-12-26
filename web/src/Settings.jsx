@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft, Brain, ChevronRight, CircleHelp, Download, FileDown, Gauge, Search, SlidersHorizontal,
-  Smartphone, Wrench,
+  Smartphone, Sparkles, Wrench,
 } from "lucide-react";
 import { api, post } from "./lib.js";
 import { LOOKS } from "./look.js";
+import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
 import { BackupPage, UpdatePage } from "./PhonePages.jsx";
@@ -12,6 +13,7 @@ import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
 
 const HELP = ["help", "Help", CircleHelp, "Examples, commands and tips"];
 const PHONE_PAGES = [
+  ["model", "Sally's model", Sparkles, "What she chats with, and your key for it"],
   ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
   ["backup", "Backup", FileDown, "Save your chats and jobs to a file"],
   HELP,
@@ -208,7 +210,7 @@ function Row({ Icon, title, hint, onClick }) {
  */
 export function SettingsSheet({
   open, panel, setPanel, onClose, look, setLook, motion, setMotion, notice, ask, onError,
-  stats, health, online, onRefresh, onTry, busy, commands, mika, onMika,
+  stats, health, online, onRefresh, onTry, busy, commands, mika, onMika, model, onModel,
 }) {
   const settings = useSettings({ open, ask, onError });
   const { data, draft, setDraft, note, saving, restarting, changes } = settings;
@@ -317,7 +319,13 @@ export function SettingsSheet({
               />
             )}
             {PAGES.map(([key, name, Icon, hint]) => (
-              <Row key={key} Icon={Icon} title={name} hint={hint} onClick={() => show(key)} />
+              <Row
+                key={key}
+                Icon={Icon}
+                title={name}
+                hint={key === "model" && model?.connected ? `${model.name} at ${model.host}` : hint}
+                onClick={() => show(key)}
+              />
             ))}
           </ul>
 
@@ -394,6 +402,7 @@ export function SettingsSheet({
         {panel === "system" && (
           <SystemPage stats={stats} health={health} online={online} onRefresh={onRefresh} />
         )}
+        {panel === "model" && <ModelPage model={model} onChange={onModel} ask={ask} />}
         {panel === "updates" && <UpdatePage onError={onError} />}
         {panel === "backup" && <BackupPage ask={ask} onError={onError} />}
         {panel === "help" && PHONE && <PhoneHelp commands={commands} />}

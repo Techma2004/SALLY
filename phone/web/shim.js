@@ -3,6 +3,7 @@
 const phone = window.SallyPhone;
 const waiting = new Map();
 const listeners = new Set();
+const streams = new Map();
 let serial = 0;
 
 const ask = (method, path, body) =>
@@ -20,7 +21,43 @@ const pick = (action) =>
     phone.file(serial, action);
   });
 
+/** One message to Sally. Her answer arrives in pieces, as the stream the chat reads. */
+const talk = (body, signal) =>
+  new Promise((done, fail) => {
+    serial += 1;
+    const id = serial;
+    const encoder = new TextEncoder();
+    let stream;
+    const over = () => {
+      waiting.delete(id);
+      streams.delete(id);
+    };
+    const open = () => {
+      const readable = new ReadableStream({ start: (controller) => (stream = controller) });
+      done(new Response(readable, { status: 200 }));
+    };
+    streams.set(id, (text) => {
+      if (!stream) open();
+      stream.enqueue(encoder.encode(`data: ${text}\n\n`));
+    });
+    waiting.set(id, ({ status, text }) => {
+      over();
+      if (stream && status === 200) stream.close();
+      else if (stream) stream.error(new Error(JSON.parse(text).detail));
+      else done(new Response(text, { status }));
+    });
+    signal?.addEventListener("abort", () => {
+      if (!waiting.has(id)) return;
+      over();
+      phone.stop(id);
+      const stopped = new DOMException("Stopped", "AbortError");
+      stream ? stream.error(stopped) : fail(stopped);
+    });
+    phone.talk(id, body);
+  });
+
 // Called by the app.
+window.sallyEvent = (id, text) => streams.get(id)?.(text);
 window.sallyAnswer = (id, status, text) => {
   waiting.get(id)?.({ status, text });
   waiting.delete(id);
@@ -33,13 +70,10 @@ window.sallyBack = () => {
 };
 
 window.fetch = async (path, { method = "GET", body, signal } = {}) => {
+  if (path === "/chat/stream") return talk(body, signal);
   const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : await ask(method, path, body);
   if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
-  // The chat screen reads a stream of events. Here they come all at once.
-  const answer = path === "/chat/stream" && status === 200
-    ? JSON.parse(text).events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")
-    : text;
-  return new Response(answer, { status });
+  return new Response(text, { status });
 };
 
 window.EventSource = class {

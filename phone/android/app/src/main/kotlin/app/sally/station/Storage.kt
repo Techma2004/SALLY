@@ -10,6 +10,7 @@ import android.util.Base64
 import app.sally.core.Db
 import app.sally.core.Vault
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -76,43 +77,43 @@ class PhoneDb(private val context: Context) : Db {
 }
 
 /**
- * Mika's key, locked with a key that Android's Keystore makes and never gives
- * out. Only the locked text is written down, and it's left out of backups.
+ * Your keys, each locked with a key that Android's Keystore makes and never
+ * gives out. Only the locked text is written down, and it's left out of backups.
  */
 class KeyVault(context: Context) : Vault {
     private val store = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
-    @Volatile private var open: String? = null
+    private val open = ConcurrentHashMap<String, String>()
 
-    override fun save(key: String) {
-        val cipher = Cipher.getInstance(LOCK).apply { init(Cipher.ENCRYPT_MODE, secret()) }
+    override fun save(name: String, key: String) {
+        val cipher = Cipher.getInstance(LOCK).apply { init(Cipher.ENCRYPT_MODE, secret(name)) }
         val locked = cipher.iv + cipher.doFinal(key.toByteArray())
-        store.edit().putString(NAME, Base64.encodeToString(locked, Base64.NO_WRAP)).apply()
-        open = key
+        store.edit().putString(name, Base64.encodeToString(locked, Base64.NO_WRAP)).apply()
+        open[name] = key
     }
 
-    override fun read(): String? {
-        open?.let { return it }
-        val locked = store.getString(NAME, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
-        // If Android lost its key, Mika simply counts as not connected.
+    override fun read(name: String): String? {
+        open[name]?.let { return it }
+        val locked = store.getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        // If Android lost its key, this one simply counts as not there.
         return runCatching {
             val cipher = Cipher.getInstance(LOCK)
-            cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, locked, 0, IV))
+            cipher.init(Cipher.DECRYPT_MODE, secret(name), GCMParameterSpec(128, locked, 0, IV))
             String(cipher.doFinal(locked, IV, locked.size - IV))
-        }.getOrNull()?.also { open = it }
+        }.getOrNull()?.also { open[name] = it }
     }
 
-    override fun clear() {
-        open = null
-        store.edit().remove(NAME).apply()
-        KeyStore.getInstance(ANDROID).apply { load(null) }.deleteEntry(NAME)
+    override fun clear(name: String) {
+        open.remove(name)
+        store.edit().remove(name).apply()
+        KeyStore.getInstance(ANDROID).apply { load(null) }.deleteEntry(name)
     }
 
-    private fun secret(): SecretKey {
+    private fun secret(name: String): SecretKey {
         val keys = KeyStore.getInstance(ANDROID).apply { load(null) }
-        (keys.getKey(NAME, null) as? SecretKey)?.let { return it }
+        (keys.getKey(name, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID).run {
             init(
-                KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
@@ -124,7 +125,6 @@ class KeyVault(context: Context) : Vault {
 
     private companion object {
         const val ANDROID = "AndroidKeyStore"
-        const val NAME = "mika"
         const val LOCK = "AES/GCM/NoPadding"
         const val IV = 12
     }

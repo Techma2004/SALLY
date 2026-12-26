@@ -256,4 +256,35 @@ class JobsTest {
         assertEquals(10, steps(id).size)
         assertEquals("asking", jobs.add("Send Ada a card", Jobs.PRACTICE, MAIN).getString("state"))
     }
+
+    @Test
+    fun `it says when Mika is thinking, and for how long`() {
+        val id = add()
+        fun now(step: Int, words: String): String? {
+            mika.put(id, "status" to "running", "step" to step, "progress" to words)
+            rounds()
+            return jobs.job(id).text("waiting")
+        }
+        rounds()
+        assertEquals("starting", now(0, "Preparing"))
+        assertEquals("thinking", now(1, "Preparing"))
+        val since = jobs.job(id).getString("waiting_since")
+        assertEquals("thinking", now(1, "Preparing"))
+        assertEquals(since, jobs.job(id).getString("waiting_since"))
+        assertNull(now(1, "run_command"))
+        assertNull(now(1, "run_command"))
+        assertEquals("thinking", now(2, "run_command"))
+        assertNull(now(2, "phone_data_read"))
+        assertEquals(listOf("Preparing", "run_command", "phone_data_read"), steps(id))
+    }
+
+    @Test
+    fun `Mika's text is kept as it came`() {
+        val id = add()
+        rounds(2)
+        val text = "Here they are:\n- **a.txt** (1,234 bytes)\n  - inside **b**\n\n| x | y |\n|---|---|\n| 1 | 2 |"
+        mika.put(id, "status" to "done", "answer" to text, "verified" to true)
+        rounds()
+        assertEquals(text, jobs.job(id).getString("result"))
+    }
 }

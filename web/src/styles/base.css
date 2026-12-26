@@ -202,7 +202,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 /* ---------- fields ---------- */
 
 .field { display: grid; gap: 6px; margin-top: 16px; font-weight: 500; }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   width: 100%;
   padding: 11px 13px;
   font-weight: 400;

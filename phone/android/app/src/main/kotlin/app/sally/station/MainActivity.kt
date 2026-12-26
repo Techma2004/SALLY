@@ -22,12 +22,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import app.sally.core.Phone
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -38,6 +40,7 @@ class MainActivity : Activity() {
     private val app get() = application as SallyApp
     private val calls = Executors.newFixedThreadPool(4)
     private val showing = AtomicBoolean()
+    private val talks = ConcurrentHashMap<Int, AtomicBoolean>()
 
     @Volatile var visible = false
         private set
@@ -217,6 +220,37 @@ class MainActivity : Activity() {
                 answer(id, status, text)
                 if (method != "GET") app.wake()
             }
+        }
+
+        /** One message to Sally. Each piece of her answer goes to the page as it comes. */
+        @JavascriptInterface
+        fun talk(id: Int, body: String) {
+            val stop = AtomicBoolean()
+            talks[id] = stop
+            // Its own thread: an answer can take a while, and the rest goes on.
+            Thread({
+                val problem = try {
+                    app.phone.talk(body, stop::get) { event -> run("window.sallyEvent($id, ${JSONObject.quote(event.toString())})") }
+                } catch (error: Exception) {
+                    Phone.Answer(500, JSONObject().put("detail", "Something went wrong in the app."))
+                }
+                talks.remove(id)
+                answer(id, problem?.status ?: 200, problem?.body?.toString() ?: "{}")
+                app.wake()
+            }, "talk").start()
+        }
+
+        @JavascriptInterface
+        fun stop(id: Int) {
+            talks[id]?.set(true)
+        }
+
+        /** A web address that you've seen in full and said yes to. */
+        @JavascriptInterface
+        fun open(address: String) {
+            val url = Uri.parse(address)
+            if (url.scheme != "https" && url.scheme != "http") return
+            runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) } }
         }
 
         /** "save" or "open": you choose the file, in Android's own file screen. */

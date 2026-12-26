@@ -17,6 +17,17 @@ fun main() {
             call.sendResponseHeaders(answer.status, bytes.size.toLong())
             call.responseBody.use { it.write(bytes) }
         }
+        // One line for each event, and a last one with how it ended.
+        createContext("/talk") { call ->
+            val body = call.requestBody.readBytes().decodeToString()
+            call.sendResponseHeaders(200, 0)
+            call.responseBody.use { out ->
+                var gone = false
+                fun line(value: Any) = runCatching { out.write("$value\n".toByteArray()); out.flush() }.onFailure { gone = true }
+                val problem = phone.talk(body, { gone }) { line(it) }
+                line(json("status" to (problem?.status ?: 200), "body" to (problem?.body?.toString() ?: "{}")))
+            }
+        }
         start()
     }
 }

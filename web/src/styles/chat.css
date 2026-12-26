@@ -119,6 +119,7 @@
 .trace-label { margin: 10px 0 4px; color: var(--muted); }
 .trace pre { margin: 0; overflow-x: auto; font: 13px/1.5 var(--mono); }
 
+.to-end.rest:not(:focus-visible) { opacity: 0; pointer-events: none; }
 .to-end {
   position: absolute;
   right: 50%;
@@ -199,3 +200,21 @@
   .hint { display: block; margin-top: 8px; color: var(--muted); font-size: 14px; text-align: center; }
   .to-end { bottom: 116px; }
 }
+
+/* ---------- Markdown ---------- */
+
+.rich { white-space: normal; overflow-wrap: anywhere; }
+.rich > * + *, .rich li > * + *, .rich blockquote > * + * { margin-top: .7em; }
+.rich ul, .rich ol { padding-left: 1.5em; }
+.rich ul { list-style: disc; }
+.rich ol { list-style: decimal; }
+.rich li + li { margin-top: .4em; }
+.rich li::marker { color: var(--muted); }
+.rich strong, .rich-head { font-weight: 600; }
+.rich-head { font-size: 1.08em; }
+.rich blockquote { padding-left: 14px; border-left: 3px solid var(--edge); }
+.rich hr { border: 0; border-top: 1px solid var(--edge); }
+.rich-table { overflow-x: auto; }
+.rich-table table { border-collapse: collapse; font-size: .94em; line-height: 1.4; }
+.rich-table th, .rich-table td { min-width: 5em; max-width: 18em; padding: 7px 14px 7px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--edge); }
+.web-link { display: inline; min-height: 0; padding: 0; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }

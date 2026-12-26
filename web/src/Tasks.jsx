@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowUp, ChevronDown, Hand, ListFilter, ListPlus, MessageSquare, RotateCcw, Search, Square,
+  ArrowUp, ChevronDown, Hand, ListFilter, ListPlus, MessageSquare, RotateCcw, Search, Square, Trash2,
 } from "lucide-react";
 import { clock, isFresh, post, took, when } from "./lib.js";
 import { PHONE } from "./phone.js";
+import { Rich } from "./Rich.jsx";
+import { stepWords } from "./steps.js";
 import { BackButton, Empty, Loading, Menu, Sheet, Split, Top } from "./ui.jsx";
 import { usual } from "./workers.js";
 
@@ -191,19 +193,77 @@ export function PermissionCard({ task, onDecide, onAnswer }) {
   );
 }
 
+/** What Mika does between two steps, as far as she tells. */
+const WAITS = { starting: "Mika is getting ready", thinking: "Mika is thinking" };
+
+/** An answer as one plain line, for a card. The job's page shows all of it. */
+const short = (text) => text && text.replace(/```\w*|[`*]|^#+ /gm, "").replace(/\s+/g, " ").trim().slice(0, 300);
+
+/** How long it has been, counted on the screen. */
+function Since({ from }) {
+  const [, turn] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => turn((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <time>{took(from, new Date())}</time>;
+}
+
+/** Plain words first. A tap shows the worker's own name for the step. */
+function Step({ text }) {
+  const [open, setOpen] = useState(false);
+  const { words, raw } = stepWords(text);
+
+  if (!raw) return <span>{words}</span>;
+  return (
+    <button type="button" className="step" onClick={() => setOpen(!open)} aria-expanded={open}>
+      {words}
+      {open && <code>{raw}</code>}
+    </button>
+  );
+}
+
 /** A job that hasn't started is refused, not stopped. */
 const canStop = ({ state, ask }) =>
   ["queued", "running", "unknown"].includes(state) ||
   (state === "asking" && ["question", "phone"].includes(ask?.kind));
 
 const latest = (task) =>
-  task.error ||
-  task.result ||
-  task.steps.at(-1)?.text ||
+  short(task.error || task.result) ||
+  (task.state === "running" && task.waiting && WAITS[task.waiting]) ||
+  (task.steps.length > 0 && stepWords(task.steps.at(-1).text).words) ||
   { asking: "Waiting for your answer", queued: "Waiting for a free place" }[task.state] ||
-  "Getting started";
+  (isActive(task) ? "Getting started" : "");
 
-export function TaskCard({ task, onOpen, onStop, onDecide, onAnswer, onCheck, current }) {
+/** The start of a result, as it was written. The job's page shows all of it. */
+function Start({ text, onOpen }) {
+  const ref = useRef(null);
+  const [more, setMore] = useState(false);
+
+  useLayoutEffect(() => {
+    const look = () => setMore(ref.current.scrollHeight > ref.current.clientHeight + 4);
+    look();
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, [text]);
+
+  return (
+    <div className="job-result">
+      <div className={more ? "job-start more" : "job-start"} ref={ref}>
+        <Rich text={text} />
+      </div>
+      {more && (
+        <button className="secondary small" onClick={onOpen}>
+          Show all
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function TaskCard({ task, full, onOpen, onStop, onDecide, onAnswer, onCheck, current }) {
+  const whole = full && task.state === "done" && task.result;
+
   return (
     <article
       className={current ? "job current" : "job"}
@@ -226,7 +286,7 @@ export function TaskCard({ task, onOpen, onStop, onDecide, onAnswer, onCheck, cu
         </p>
         <Route task={task} />
         <div className="job-foot">
-          <p>{latest(task)}</p>
+          {!whole && <p>{latest(task)}</p>}
           {task.state === "unknown" && (
             <button className="secondary small" onClick={onCheck}>
               Check again
@@ -243,6 +303,7 @@ export function TaskCard({ task, onOpen, onStop, onDecide, onAnswer, onCheck, cu
           )}
         </div>
       </div>
+      {whole && <Start text={task.result} onOpen={() => onOpen(task)} />}
       {task.state === "asking" && (
         <div className="branch">
           <PermissionCard task={task} onDecide={onDecide} onAnswer={onAnswer} />
@@ -270,7 +331,7 @@ function EndedRow({ task, onOpen, current }) {
 }
 
 export function TaskDetail({
-  task, onClose, closeLabel, onStop, onDecide, onAnswer, onCheck, onAgain, onChat,
+  task, onClose, closeLabel, onStop, onDecide, onAnswer, onCheck, onAgain, onChat, onForget,
 }) {
   if (!task) {
     return (
@@ -318,7 +379,7 @@ export function TaskDetail({
       {(task.result || task.error) && (
         <section className={task.error ? "outcome bad" : "outcome"}>
           <h2>{task.error ? "What went wrong" : "Result"}</h2>
-          <p>{task.error || task.result}</p>
+          <Rich text={task.error || task.result} />
         </section>
       )}
 
@@ -327,7 +388,7 @@ export function TaskDetail({
         <ol className="stops">
           {task.steps.map((step, index) => (
             <li key={index} className={isFresh(step.created_at) ? "fresh" : ""}>
-              <span>{step.text}</span>
+              <Step text={step.text} />
               <time dateTime={step.created_at}>{clock(step.created_at, true)}</time>
             </li>
           ))}
@@ -339,13 +400,16 @@ export function TaskDetail({
                   queued: "Starts when a place is free",
                   stopping: "Stopping",
                   unknown: "No answer from the worker yet",
-                }[task.state] || "On the next step"}
+                }[task.state] ||
+                  WAITS[task.waiting] ||
+                  "On the next step"}
               </span>
+              {task.state === "running" && task.waiting && <Since from={task.waiting_since} />}
             </li>
           )}
         </ol>
         {!active && task.steps.length === 0 && (
-          <p className="muted">It ended before its first step.</p>
+          <p className="muted">No steps are kept for it.</p>
         )}
       </section>
 
@@ -363,6 +427,11 @@ export function TaskDetail({
         {!active && (
           <button className="secondary" onClick={() => onAgain(task)}>
             <RotateCcw size={15} aria-hidden="true" /> Run it again
+          </button>
+        )}
+        {PHONE && !active && (task.result || task.error || task.steps.length > 0) && (
+          <button className="secondary" onClick={() => onForget(task)}>
+            <Trash2 size={15} aria-hidden="true" /> Delete the result
           </button>
         )}
         {onChat && task.conversation_id && (

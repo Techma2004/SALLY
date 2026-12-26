@@ -75,9 +75,9 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
         return db.rows("SELECT 1 FROM chats").size
     }
 
-    private companion object {
-        val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps")
-        val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
+    internal companion object {
+        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps")
+        private val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
 
         /** Only ever add to the end. */
         val STEPS = listOf(
@@ -111,6 +111,12 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
                 id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS steps_by_job ON steps (job_id, id)
+            """,
+            // What Mika is doing between two steps, and since when.
+            """
+            ALTER TABLE jobs ADD COLUMN waiting TEXT;
+            ALTER TABLE jobs ADD COLUMN waiting_since TEXT;
+            ALTER TABLE jobs ADD COLUMN round INTEGER NOT NULL DEFAULT 0
             """,
         )
     }

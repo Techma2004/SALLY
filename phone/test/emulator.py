@@ -76,6 +76,38 @@ def write(at, text):
     time.sleep(0.6)
 
 
+def under(label):
+    """Where the field below these words is."""
+    see(label)
+    y = next(y for words, _, y, _ in screen() if words == label)
+    for _, x, below, _ in fields():
+        if below > y:
+            return x, below
+    raise AssertionError(f"No field under {label!r}")
+
+
+def fill(label, text):
+    x, y = under(label)
+    shell(f"input tap {x} {y}")
+    time.sleep(1)
+    shell("input keyevent 123 " + " ".join(["67"] * 50))
+    shell(f"input text '{text}'")
+    hide_keyboard()
+
+
+def settings(page):
+    """Opens a page in Settings. The drawer may still be open from the last time."""
+    if any("Open your channels" in item[0] for item in screen()):
+        tap("Open your channels")
+    tap("Settings", exact=True)
+    tap(page)
+
+
+def back():
+    shell("input keyevent 4")
+    time.sleep(1)
+
+
 def hide_keyboard():
     if "mInputShown=true" in shell("dumpsys input_method"):
         shell("input keyevent 4")

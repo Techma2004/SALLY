@@ -189,7 +189,7 @@ export function useChat({ userId, onError, onJobs }) {
    * Sends what's written, or `text`. With `retry`, asks the same question
    * again: the old answer comes back if no new one arrives.
    */
-  const send = async (text = message, { retry, from } = {}) => {
+  const send = async (text = message, { retry, from, share } = {}) => {
     const content = text.trim();
     if (!content || busy) return;
 
@@ -241,6 +241,7 @@ export function useChat({ userId, onError, onJobs }) {
           channel,
           reply_to: retry ? null : quoted,
           retry_of: retry?.id ?? null,
+          share,
         }),
         signal: controller.signal,
       }).catch((err) => {

@@ -32,6 +32,8 @@ class Jobs(
     @Synchronized
     fun add(
         goal: String, worker: String, channel: String, conversationId: String? = null, messageId: Long? = null,
+        /** Written by the model, near text that isn't yours, so you see its words before it starts. */
+        checkWords: Boolean = false,
     ): JSONObject {
         val text = goal.trim().take(MAX_GOAL).ifEmpty { throw Problem("Write what the job is first.") }
         if (worker !in LABELS) throw Problem("Sally doesn't know that worker.")
@@ -39,7 +41,9 @@ class Jobs(
 
         val risks = Gate.risks(text).let { found ->
             // Practice changes nothing, so it only asks where there's something to show.
-            if (worker == PRACTICE) found - Gate.Risk.UNSURE else found
+            if (worker == PRACTICE) found - Gate.Risk.UNSURE
+            else if (checkWords && found.isEmpty()) listOf(Gate.Risk.UNSURE)
+            else found
         }
         val ask = if (risks.isEmpty()) null else Ask(
             id = newId(), kind = "start",
@@ -47,6 +51,7 @@ class Jobs(
             else "Let ${LABELS[worker]} ${risks.joinToString(" and ") { it.title }}?",
             quote = text,
             effect = if (worker == PRACTICE) "This is practice, so nothing will really happen."
+            else if (checkWords) (risks - Gate.Risk.UNSURE).joinToString("") { it.effect + " " } + "Sally wrote this job, so check its words first."
             else risks.joinToString(" ") { it.effect },
         )
 
@@ -105,6 +110,14 @@ class Jobs(
         line(id).next = 0
     }
 
+    /** Deletes what a job brought back. The job itself stays in the list. */
+    @Synchronized
+    fun forget(id: String) {
+        if (row(id)["state"] in ACTIVE) throw Problem("This job is still under way.")
+        db.run("DELETE FROM steps WHERE job_id = ?", id)
+        set(id, "result" to null, "error" to null, "waiting" to null)
+    }
+
     /** Looks at everything again now: you opened the app, or tapped "Check again". */
     @Synchronized
     fun lookNow(newKey: Boolean = false) {
@@ -121,6 +134,10 @@ class Jobs(
     @Synchronized
     fun all(): List<JSONObject> =
         db.rows("SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 200").map(::asJson)
+
+    @Synchronized
+    fun of(chatId: String): List<JSONObject> =
+        db.rows("SELECT * FROM jobs WHERE conversation_id = ? ORDER BY created_at", chatId).map(::asJson)
 
     @Synchronized
     fun busyWithMika(): Boolean = active().any { it["worker"] == MIKA && it.long("sent") == 1L }
@@ -232,7 +249,7 @@ class Jobs(
                 if (look.state == Look.State.WORKING) {
                     synchronized(this) {
                         if (row(id)["stop_asked"] != null) return 0
-                        look.step?.let { step(id, it) }
+                        told(id, look)
                         if (row(id)["state"] != "running" || row(id)["ask"] != null) {
                             set(id, "state" to "running", "ask" to null, "answer" to null)
                         }
@@ -263,6 +280,27 @@ class Jobs(
             }
         }
         return 0
+    }
+
+    /**
+     * Writes down a new step, and what goes on when there is none. Mika counts
+     * a round each time she asks her model, and says nothing else until it
+     * answers: a new round with the same words means she is thinking.
+     */
+    private fun told(id: String, look: Look) {
+        val before = row(id)
+        val last = db.rows("SELECT text FROM steps WHERE job_id = ? ORDER BY id DESC LIMIT 1", id).firstOrNull()?.text("text")
+        val fresh = look.step != null && look.step.trim().take(400) != last
+        if (fresh) step(id, look.step!!)
+        val waiting = when {
+            look.round == 0 -> "starting"
+            fresh && look.step !in GETTING_READY -> null
+            fresh || look.round > (before.long("round") ?: 0) -> "thinking"
+            else -> before.text("waiting").takeIf { it != "starting" } ?: "thinking".takeIf { look.step in GETTING_READY }
+        }
+        if (waiting != before.text("waiting") || look.round.toLong() != before.long("round")) {
+            set(id, "round" to look.round, "waiting" to waiting, "waiting_since" to waiting?.let { Instant.ofEpochMilli(clock()).toString() })
+        }
     }
 
     private fun stopping(id: String, job: Map<String, Any?>, link: Mika): Long {
@@ -373,6 +411,7 @@ class Jobs(
             "ask" to Ask.of(row.text("ask"))?.toJson(), "result" to row["result"], "error" to row["error"],
             "channel" to row["channel"], "conversation_id" to row["conversation_id"], "message_id" to row["message_id"],
             "created_at" to row["created_at"], "updated_at" to row["updated_at"],
+            "waiting" to row["waiting"], "waiting_since" to row["waiting_since"],
             "total" to if (row["worker"] == PRACTICE) PRACTICE_STEPS else null,
             "steps" to list(steps.map { json("text" to it["text"], "created_at" to it["created_at"]) }),
         )
@@ -384,6 +423,7 @@ class Jobs(
         val LABELS = mapOf(PRACTICE to "Practice worker", MIKA to "Mika")
         val ACTIVE = setOf("asking", "queued", "running", "stopping", "unknown")
         const val STILL_FINISHING = "Mika got the stop and is still finishing its current step."
+        private val GETTING_READY = setOf("Preparing", "准备中", "准备")
         private const val PRACTICE_STEPS = 10
         private const val MAX_GOAL = 500
         private const val MAX_ANSWER = 2_000

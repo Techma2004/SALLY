@@ -1,2 +1,4 @@
+Chat with Sally, using an online model you choose in Settings.
+Mika's answers keep their lists and bold words, and you can delete them.
 Update Sally from Settings and keep your chats, jobs and notes.
 Save a copy of everything to a file, and bring it back.

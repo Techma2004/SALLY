@@ -192,7 +192,7 @@ export function useAsk() {
 }
 
 /** Things every screen can reach: the drawer, and a word at the bottom. */
-export const Shell = createContext({ openDrawer: () => {}, say: () => {} });
+export const Shell = createContext({ openDrawer: () => {}, say: () => {}, openLink: () => {} });
 
 /** The row that floats over the top of every screen. */
 export function Top({ title, sub, alert, onTitle, label, plain, children }) {

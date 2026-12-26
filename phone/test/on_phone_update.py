@@ -17,8 +17,9 @@ import threading
 import time
 from pathlib import Path
 
-from emulator import APP, adb, launch, log_is_clean, picture, screen, see, shell, tap
+from emulator import APP, adb, back, launch, log_is_clean, picture, screen, see, settings, shell, tap
 from stand_in import KEY, Mika
+from stand_in_model import KEY as MODEL_KEY
 
 OLD, NEW, IMPOSTOR = map(Path, sys.argv[1:4])
 DESCRIBE = Path(__file__).parents[1] / "release" / "describe.py"
@@ -43,17 +44,6 @@ def offer(apk, **changes):
 
 def installed():
     return shell(f"dumpsys package {APP} | grep versionName").strip().split("=")[1]
-
-
-def settings(page):
-    tap("Open your channels")
-    tap("Settings")
-    tap(page)
-
-
-def back():
-    shell("input keyevent 4")
-    time.sleep(1)
 
 
 mika = Mika()
@@ -117,13 +107,16 @@ time.sleep(3)
 for request in Quiet.asked:
     assert request.get("User-Agent") == "Sally", request
 
-# Everything is still there, and Mika is still connected.
+# Everything is still there, and Mika and the model are still connected.
 launch()
 see("Find something slow", 90)
 settings("App updates")
 see(f"You have Sally {VERSION}")
 tap("Check for updates")
 see("You have the newest version")
+back()
+tap("Settings", exact=True)
+see("pretend-big at 127.0.0.1")
 back()
 tap("Workers", last=True)
 tap("Connection")
@@ -149,7 +142,7 @@ see("Saved. Keep the file", 40)
 copies = shell("find /sdcard/Download -name 'sally-*.json'").split()
 assert copies, "No file"
 text = shell(f"cat '{copies[0]}'")
-assert "Send Ada a message" in text and KEY not in text
+assert "Send Ada a message" in text and KEY not in text and MODEL_KEY not in text
 shell(f"pm clear {APP}")
 launch()
 see("What should we get done?", 90)
@@ -164,5 +157,5 @@ tap("sally-")
 see("Find something slow", 60)
 settings("App updates")
 picture("u8-back")
-log_is_clean(KEY)
+log_is_clean(KEY, MODEL_KEY)
 print(f"Updated {was} to {VERSION}, and everything was still there.")

@@ -232,8 +232,8 @@ export function PhoneHelp({ commands }) {
       <section className="group">
         <h2>Jobs</h2>
         <p>
-          Write /task in the chat, then one job per line, or add one on the Tasks page. There is no
-          AI model inside this app, so Sally can&rsquo;t chat herself yet.
+          Write /task in the chat, then one job per line, or add one on the Tasks page. That works
+          without a model. With one, Sally also chats and proposes jobs herself.
         </p>
       </section>
       <section className="group">
@@ -242,6 +242,14 @@ export function PhoneHelp({ commands }) {
           A job that only looks something up starts by itself. Sally asks before one that could
           reach a person, spend, call, delete or install something, and whenever she can&rsquo;t
           tell. Payments stay yours to finish on the phone.
+        </p>
+      </section>
+      <section className="group">
+        <h2>What leaves this phone</h2>
+        <p>
+          Your chat messages go to the model service you chose. What Mika finds stays here, unless
+          you agree to send one result for one answer. You can delete a result on the job&rsquo;s
+          page.
         </p>
       </section>
       <section className="group">

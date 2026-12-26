@@ -10,7 +10,7 @@ import { PHONE } from "./phone.js";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
 import { Loading, Mark, Split, Top } from "./ui.jsx";
 
-// The app has no model, so there each one is a job that only looks something up.
+// In the app each one is a job that only looks something up, so it works without a model.
 const STARTERS = PHONE
   ? [
       "/task Find the three biggest news stories today",
@@ -45,6 +45,11 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
     <div className="welcome enter">
       <Mark size={60} />
       <h1>What should we get done?</h1>
+      {jobs.model?.connected && (
+        <p className="muted">
+          You&rsquo;re talking with {jobs.model.name} at {jobs.model.host}. Mika&rsquo;s results stay on this phone.
+        </p>
+      )}
 
       {live.length > 0 && (
         <section className="group">
@@ -314,7 +319,10 @@ export function ChatPage({
   const scrollRef = useRef(null);
   const logRef = useRef(null);
   const topRef = useRef(0);
+  const handRef = useRef(0);
   const [atEnd, setAtEnd] = useState(true);
+  const [moving, setMoving] = useState(false);
+  const restRef = useRef(0);
   const [lifted, setLifted] = useState(null);
   const [sources, setSources] = useState(null);
   const [lit, setLit] = useState(null);
@@ -351,14 +359,23 @@ export function ChatPage({
     return () => watch.disconnect();
   }, [chat.turn, messages.length === 0]);
 
+  const touched = () => {
+    handRef.current = Date.now();
+  };
   const onScroll = () => {
     const el = scrollRef.current;
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    // Only a move up is the reader's. The page may also just have grown.
+    // Only the reader's own move up counts. The page also moves when a card
+    // grows, or when the first screen makes way for the chat.
+    const byHand = Date.now() - handRef.current < 1500;
     if (near) stickRef.current = true;
-    else if (el.scrollTop < topRef.current - 2) stickRef.current = false;
+    else if (byHand && el.scrollTop < topRef.current - 2) stickRef.current = false;
     topRef.current = el.scrollTop;
     setAtEnd(near || stickRef.current);
+    // The button would cover what you read, so it goes when you stop moving.
+    setMoving(true);
+    window.clearTimeout(restRef.current);
+    restRef.current = window.setTimeout(() => setMoving(false), 1600);
   };
 
   const jump = (id) => {
@@ -381,7 +398,15 @@ export function ChatPage({
 
   const list = (
     <div className="chat">
-      <div className="scroller" ref={scrollRef} onScroll={onScroll}>
+      <div
+        className="scroller"
+        ref={scrollRef}
+        onScroll={onScroll}
+        onWheel={touched}
+        onTouchMove={touched}
+        onPointerDown={touched}
+        onKeyDown={touched}
+      >
         {finding ? (
           <FindBar root={logRef} messages={messages} onClose={onStopFinding} />
         ) : (
@@ -457,7 +482,7 @@ export function ChatPage({
       </div>
 
       {!atEnd && !blank && (
-        <button className="to-end" onClick={() => toEnd(true)} aria-label="Go to the newest message">
+        <button className={moving ? "to-end" : "to-end rest"} onClick={() => toEnd(true)} aria-label="Go to the newest message">
           <ArrowDown size={19} />
         </button>
       )}

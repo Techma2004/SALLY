@@ -53,6 +53,8 @@ data class Ask(
 data class Look(
     val state: State,
     val step: String? = null,
+    /** How many times the worker has asked its own model what to do next. */
+    val round: Int = 0,
     val ask: Ask? = null,
     val result: String? = null,
     val error: String? = null,
@@ -98,7 +100,7 @@ class Mika(private val port: Int, private val key: () -> String?, private val ti
         val progress = task.text("progress")
 
         return when (val status = task.text("status")) {
-            "starting", "running" -> Look(Look.State.WORKING, progress)
+            "starting", "running" -> Look(Look.State.WORKING, progress, task.optInt("step"))
             "queued" -> Look(Look.State.WORKING, progress ?: "Waiting its turn on the phone")
             "paused" -> Look(Look.State.WORKING, progress ?: "Paused on the phone")
             "waiting_for_answer" -> {

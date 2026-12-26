@@ -1,8 +1,8 @@
-"""Taps through the real app on an emulator, against the pretend Mika.
+"""Taps through the real app on an emulator, against the pretend Mika and model.
 
     python3 phone/test/on_phone.py sally.apk
 
-Needs adb and one running emulator. "adb reverse" makes the pretend Mika on
+Needs adb and one running emulator. "adb reverse" makes the pretend ones on
 this computer answer on the emulator's own 127.0.0.1, where the app looks.
 """
 
@@ -10,12 +10,18 @@ import sys
 import threading
 import time
 
-from emulator import APP, adb, fields, give, hide_keyboard, launch, log_is_clean, picture, screen, see, shell, tap, write
+from emulator import (
+    APP, adb, back, fields, fill, give, hide_keyboard, launch, log_is_clean, picture, screen, see, settings, shell, tap, write,
+)
 from stand_in import KEY, Mika
+from stand_in_model import KEY as MODEL_KEY, Model
 
 mika = Mika()
 threading.Thread(target=mika.serve_forever, daemon=True).start()
+model = Model()
+threading.Thread(target=model.serve_forever, daemon=True).start()
 adb("reverse", "tcp:8765", "tcp:8765")
+adb("reverse", "tcp:8766", "tcp:8766")
 shell("settings put system screen_off_timeout 1800000")
 adb("logcat", "-c")
 adb("install", "-r", sys.argv[1])
@@ -74,6 +80,58 @@ while not mika.answers and time.time() < end:
     time.sleep(0.3)
 assert mika.answers == ["The second"], mika.answers
 
+# Sally's own model: set it up, talk, and let it propose jobs.
+settings("Sally's model")
+tap("Choose the one")
+time.sleep(1)
+shell("input swipe 540 1800 540 300 200")
+time.sleep(1)
+tap("Another service")
+fill("Address", "http://127.0.0.1:8766/v1")
+fill("Model key", KEY)
+tap("Show its models")
+see("Mika's Access token, not a model key")
+assert not model.asked
+fill("Model key", MODEL_KEY)
+tap("Show its models")
+tap("Choose one of 2")
+time.sleep(1)
+tap("pretend-big")
+picture("m1-model")
+tap("Test and save")
+see("pretend-big answered")
+back()
+tap("New chat", exact=True)
+see("talking with pretend-big")
+give("Good morning")
+see("inside one")
+picture("m2-chat")
+give("What is on my notifications?")
+see("Here's the job for Mika")
+see("Show all")
+time.sleep(1)
+picture("m3-list")
+give("Who wrote to me?")
+see("stays on this phone")
+assert "1,234.50" not in str(model.asked), "A result went out without a yes"
+picture("m4-asks-to-send")
+tap("Send it to 127.0.0.1 once")
+see("wrote about lunch")
+assert "1,234.50" in str(model.asked[-1])
+time.sleep(2)
+assert not any("500 to Bola" in goal for goal in mika.starts), mika.starts
+jobs = len(mika.starts)
+give("Please tell Ada hello")
+see("reach another person")
+time.sleep(2)
+assert len(mika.starts) == jobs, "The model started a job by itself"
+tap("Refuse", last=True)
+tap("Show all")
+see("Read data on your phone")
+picture("m5-job")
+tap("Tasks", last=True)
+tap("Chat", last=True, exact=True)
+
 # In the background: Sally goes on, and says when she needs you.
 give("/task Look slow and ask later")
 see("Working")
@@ -121,7 +179,7 @@ shell("cmd uimode night yes")
 time.sleep(2)
 picture("11-tasks-dark")
 
-log_is_clean(KEY, "wrong-key-000")
+log_is_clean(KEY, MODEL_KEY, "wrong-key-000", "1,234.50")
 files = shell(f"run-as {APP} ls 2>&1", check=False)
 assert "not debuggable" in files, files
 print(f"All good. Jobs Mika got: {len(mika.starts)}")

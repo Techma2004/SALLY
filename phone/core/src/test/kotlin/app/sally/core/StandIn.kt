@@ -128,8 +128,64 @@ class TestDb(file: String = ":memory:") : Db {
     }
 }
 
-class TestVault(private var key: String? = null) : Vault {
-    override fun save(key: String) { this.key = key }
-    override fun read() = key
-    override fun clear() { key = null }
+class TestVault : Vault {
+    private val keys = mutableMapOf<String, String>()
+    override fun save(name: String, key: String) { keys[name] = key }
+    override fun read(name: String) = keys[name]
+    override fun clear(name: String) { keys.remove(name) }
+}
+
+/** Streams answers like a chat-completions service. [script] gets the request and says what to send. */
+class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
+    val asked = mutableListOf<JSONObject>()
+    @Volatile var status = 200
+    @Volatile var script: (JSONObject) -> List<String> = { listOf(text("Hello"), text(" there"), "[DONE]") }
+    @Volatile var headers = ""
+
+    private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
+        executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+        createContext("/v1") { call ->
+            headers = call.requestHeaders.entries.joinToString { "${it.key}: ${it.value}" }
+            val body = call.requestBody.readBytes().decodeToString()
+            val right = call.requestHeaders.getFirst("Authorization") == "Bearer $key"
+            when {
+                !right || status != 200 -> {
+                    val wrong = """{"error":{"message":"Incorrect API key provided: ${call.requestHeaders.getFirst("Authorization")}"}}""".toByteArray()
+                    call.sendResponseHeaders(if (right) status else 401, wrong.size.toLong())
+                    call.responseBody.use { it.write(wrong) }
+                }
+                call.requestURI.path.endsWith("/models") -> {
+                    val all = """{"data":[{"id":"small-1"},{"id":"models/big-1"}]}""".toByteArray()
+                    call.sendResponseHeaders(200, all.size.toLong())
+                    call.responseBody.use { it.write(all) }
+                }
+                else -> {
+                    val request = JSONObject(body)
+                    asked += request
+                    call.responseHeaders.add("Content-Type", "text/event-stream")
+                    call.sendResponseHeaders(200, 0)
+                    call.responseBody.use { out ->
+                        for (event in script(request)) runCatching { out.write("data: $event\n\n".toByteArray()); out.flush() }
+                    }
+                }
+            }
+        }
+        start()
+    }
+    val address get() = "http://127.0.0.1:${server.address.port}/v1"
+    override fun close() = server.stop(0)
+
+    companion object {
+        fun text(words: String) = json("choices" to list(listOf(json("delta" to json("content" to words))))).toString()
+        fun job(goal: String): List<String> {
+            val arguments = json("job" to goal).toString()
+            fun part(values: JSONObject) =
+                json("choices" to list(listOf(json("delta" to json("tool_calls" to list(listOf(values))))))).toString()
+            return listOf(
+                part(json("index" to 0, "id" to "x", "function" to json("name" to "give_mika_a_job", "arguments" to arguments.take(6)))),
+                part(json("index" to 0, "function" to json("arguments" to arguments.drop(6)))),
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""", "[DONE]",
+            )
+        }
+    }
 }
