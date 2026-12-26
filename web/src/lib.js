@@ -1,4 +1,5 @@
 // Small helpers shared by every screen.
+import { PHONE } from "./phone.js";
 
 export const USER_KEY = "sally-web-user-id";
 
@@ -23,7 +24,9 @@ export function getUserId() {
   return id;
 }
 
-export const OFFLINE = "Can't reach Sally. Is she running on your PC?";
+export const OFFLINE = PHONE
+  ? "Something went wrong in the app. Close it and open it again."
+  : "Can't reach Sally. Is she running on your PC?";
 
 export async function api(path, options) {
   let response;

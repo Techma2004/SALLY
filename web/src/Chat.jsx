@@ -6,14 +6,18 @@ import {
 import { TOUCH } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
 import { moves } from "./motion.js";
+import { PHONE } from "./phone.js";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
 import { Loading, Mark, Split, Top } from "./ui.jsx";
 
-const STARTERS = [
-  "What time is it?",
-  "How is my machine doing?",
-  "What do you know about me?",
-];
+// The app has no model, so there each one is a job that only looks something up.
+const STARTERS = PHONE
+  ? [
+      "/task Find the three biggest news stories today",
+      "/task Search the web for the newest stable Debian version",
+      "/task List the files in my Downloads folder",
+    ]
+  : ["What time is it?", "How is my machine doing?", "What do you know about me?"];
 
 /** A dot that travels along the line until the first word arrives. */
 function Thinking() {
@@ -59,7 +63,7 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
         </li>
         {STARTERS.map((prompt) => (
           <li key={prompt}>
-            <button onClick={() => onSend(prompt)}>{prompt}</button>
+            <button onClick={() => onSend(prompt)}>{prompt.replace("/task ", "")}</button>
           </li>
         ))}
       </ul>

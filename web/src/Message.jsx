@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { clock, copy, share } from "./lib.js";
 import { flyFrom } from "./motion.js";
+import { PHONE } from "./phone.js";
 import { TaskCard } from "./Tasks.jsx";
 import { Sheet } from "./ui.jsx";
 
@@ -32,7 +33,7 @@ function routeLabel(route) {
   if (kind === "memory") return target === "save" ? "Saved to memory" : "From memory";
   if (kind === "tool") return `Used ${target.replace(/_/g, " ")}`;
   if (kind === "agent") return `${target.charAt(0).toUpperCase()}${target.slice(1)} agent`;
-  if (kind === "task") return "";
+  if (kind === "task" || kind === "handover") return "";
 
   return `${kind}: ${target}`;
 }
@@ -198,6 +199,7 @@ function sourceOf(item) {
   if (kind === "tool") return `${label}. The answer comes from that tool, not from the model's guess.`;
   if (kind === "memory") return "This comes from what Sally saved about you.";
   if (kind === "task") return "Sally's job list answered this.";
+  if (kind === "handover") return "Sally wrote this from a fixed rule. There is no AI model in this app.";
   if (kind === "agent") return `${label}. The model wrote this, so check anything important.`;
   if (kind) return "The model on your PC wrote this from what it learned. It has no web sources, so check anything important.";
   return "Sally only keeps the source of an answer until you close the page, so she can't say where this older one came from.";
@@ -413,6 +415,14 @@ export function Message({
       {started.map((task) => (
         <TaskCard key={task.id} task={task} current={task.id === jobs.item} {...jobs} />
       ))}
+
+      {item.route === "handover" && !item.streaming && !started.length && (
+        <div className="actions">
+          <button className="secondary" onClick={() => jobs.onHand(item)}>
+            {jobs.mika ? "Give it to Mika" : "Connect Mika"}
+          </button>
+        </div>
+      )}
 
       {!item.streaming && (
         <div className="meta">

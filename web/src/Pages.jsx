@@ -204,6 +204,58 @@ function Examples({ items, onTry, busy }) {
   );
 }
 
+function Commands({ commands }) {
+  return (
+    <section className="group">
+      <h2>Commands</h2>
+      <ul className="rows">
+        {commands.map((command) => (
+          <li key={command.name}>
+            <div>
+              <strong>/{command.name}</strong>
+              <p>{command.hint}</p>
+            </div>
+            <button className="secondary small" onClick={command.run}>
+              Run
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Help for the Android app, which has no model and no tools of its own. */
+export function PhoneHelp({ commands }) {
+  return (
+    <Panel about="Sally runs on this phone and hands your jobs to Mika.">
+      <section className="group">
+        <h2>Jobs</h2>
+        <p>
+          Write /task in the chat, then one job per line, or add one on the Tasks page. There is no
+          AI model inside this app, so Sally can&rsquo;t chat herself yet.
+        </p>
+      </section>
+      <section className="group">
+        <h2>When Sally asks first</h2>
+        <p>
+          A job that only looks something up starts by itself. Sally asks before one that could
+          reach a person, spend, call, delete or install something, and whenever she can&rsquo;t
+          tell. Payments stay yours to finish on the phone.
+        </p>
+      </section>
+      <section className="group">
+        <h2>If the connection drops</h2>
+        <p>
+          Sally asks Mika about the same job and never sends it twice. Until she knows, the job
+          says &ldquo;Not sure&rdquo;.
+        </p>
+      </section>
+      <Commands commands={commands} />
+    </Panel>
+  );
+}
+
 export function HelpPage({ onError, onTry, busy, commands }) {
   const data = useData("/help", onError);
   const list = (items) => (
@@ -252,22 +304,7 @@ export function HelpPage({ onError, onTry, busy, commands }) {
             <h2>Longer thinking</h2>
             {list(data.agents)}
           </section>
-          <section className="group">
-            <h2>Commands</h2>
-            <ul className="rows">
-              {commands.map((command) => (
-                <li key={command.name}>
-                  <div>
-                    <strong>/{command.name}</strong>
-                    <p>{command.hint}</p>
-                  </div>
-                  <button className="secondary small" onClick={command.run}>
-                    Run
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <Commands commands={commands} />
           <section className="group">
             <h2>Tips</h2>
             <ul className="bullets">

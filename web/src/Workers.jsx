@@ -1,15 +1,14 @@
-import { Laptop, Plus, Smartphone, Waypoints } from "lucide-react";
+import { Cable, Laptop, Plus, Smartphone, Waypoints } from "lucide-react";
 import { isActive } from "./Tasks.jsx";
 import { Page } from "./ui.jsx";
-import { WORKERS } from "./workers.js";
 import { when } from "./lib.js";
 
 const ICONS = { practice: Waypoints, mika: Smartphone, hermes: Laptop };
 
-export function WorkersPage({ tasks, onNew, onOpen }) {
+export function WorkersPage({ workers, tasks, onNew, onOpen, onConnect }) {
   return (
     <Page title="Workers" about="Who does the jobs. Sally hands them out and keeps the record.">
-      {WORKERS.map((worker) => {
+      {workers.map((worker) => {
         const Icon = ICONS[worker.id];
         const mine = (tasks || []).filter((task) => task.worker === worker.id);
         const busy = mine.filter(isActive);
@@ -44,10 +43,21 @@ export function WorkersPage({ tasks, onNew, onOpen }) {
                       Last job, {when(last.updated_at)}: {last.goal}
                     </button>
                   )}
-                  <button className="secondary" onClick={onNew}>
-                    <Plus size={16} aria-hidden="true" /> Give it a job
-                  </button>
+                  <div className="actions">
+                    <button className="secondary" onClick={onNew}>
+                      <Plus size={16} aria-hidden="true" /> Give it a job
+                    </button>
+                    {onConnect && worker.id === "mika" && (
+                      <button className="secondary" onClick={onConnect}>
+                        <Cable size={16} aria-hidden="true" /> Connection
+                      </button>
+                    )}
+                  </div>
                 </>
+              ) : onConnect && worker.id === "mika" ? (
+                <button className="primary" onClick={onConnect}>
+                  <Cable size={16} aria-hidden="true" /> Connect Mika
+                </button>
               ) : (
                 <p className="muted">
                   Once it's connected, you'll start its jobs, follow them and stop them here.

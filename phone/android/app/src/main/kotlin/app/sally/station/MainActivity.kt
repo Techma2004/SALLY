@@ -1,0 +1,234 @@
+package app.sally.station
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Shows Sally's own screens, from files inside the app. Nothing comes from the web. */
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
+    private val app get() = application as SallyApp
+    private val calls = Executors.newFixedThreadPool(4)
+    private val showing = AtomicBoolean()
+
+    @Volatile var visible = false
+        private set
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        frame = FrameLayout(this)
+        setContentView(frame)
+        makeRoomForBars()
+        open()
+        app.screen = this
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun open() {
+        web = WebView(this)
+        web.setBackgroundColor(Color.TRANSPARENT)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        web.webViewClient = Pages()
+        web.addJavascriptInterface(Bridge(), "SallyPhone")
+        frame.addView(web, FrameLayout.LayoutParams(-1, -1))
+        web.loadUrl("$HOME/index.html")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        app.clearNews()
+        app.phone.jobs.lookNow()
+        app.wake()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (app.screen === this) app.screen = null
+        calls.shutdown()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    @Deprecated("The plain way back, for every Android version Sally supports")
+    override fun onBackPressed() {
+        web.evaluateJavascript("window.sallyBack?.() ?? false") { closed ->
+            when {
+                closed == "true" -> Unit
+                web.canGoBack() -> web.goBack()
+                else -> moveTaskToBack(true)
+            }
+        }
+    }
+
+    /** Sends the job list to the page. Many changes in a row go as one. */
+    fun showTasks() {
+        if (!showing.compareAndSet(false, true)) return
+        frame.postDelayed({
+            showing.set(false)
+            if (!isDestroyed && !calls.isShutdown) calls.execute {
+                val tasks = app.phone.handle("GET", "/tasks", null).body.put("type", "tasks")
+                run("window.sallyTasks?.(${JSONObject.quote(tasks.toString())})")
+            }
+        }, 80)
+    }
+
+    private fun run(script: String) = runOnUiThread { if (!isDestroyed) web.evaluateJavascript(script, null) }
+
+    /** Asked once, when the first job starts, because only then does it make sense. */
+    fun askForNotices() {
+        if (Build.VERSION.SDK_INT < 33 || !visible) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val kept = getPreferences(MODE_PRIVATE)
+        if (kept.getBoolean("asked", false)) return
+        kept.edit().putBoolean("asked", true).apply()
+        runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+    }
+
+    private fun makeRoomForBars() {
+        if (Build.VERSION.SDK_INT < 30) return // There Android makes the room itself.
+        window.setDecorFitsSystemWindows(false)
+        frame.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsets.CONSUMED
+        }
+    }
+
+    private fun paint(colour: Int, dark: Boolean) {
+        frame.setBackgroundColor(colour)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else both, both)
+        } else {
+            window.statusBarColor = colour
+            window.navigationBarColor = colour
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (dark) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    /** What the page can ask of the app. Only the files inside the app can reach it. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun ask(id: Int, method: String, path: String, body: String) {
+            if (calls.isShutdown) return
+            calls.execute {
+                val (status, text) = try {
+                    val answer = app.phone.handle(method, path, body)
+                    answer.status to answer.body.toString()
+                } catch (error: Exception) {
+                    500 to """{"detail":"Something went wrong in the app."}"""
+                }
+                run("window.sallyAnswer($id, $status, ${JSONObject.quote(text)})")
+                if (method != "GET") app.wake()
+            }
+        }
+
+        @JavascriptInterface
+        fun look(colour: String, dark: Boolean) {
+            val parsed = runCatching { Color.parseColor(colour) }.getOrNull() ?: return
+            runOnUiThread { paint(parsed, dark) }
+        }
+
+        @JavascriptInterface
+        fun share(text: String) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            runOnUiThread { startActivity(Intent.createChooser(send, null)) }
+        }
+
+        @JavascriptInterface
+        fun copy(text: String) {
+            val clip = ClipData(ClipDescription("Sally", arrayOf("text/plain")), ClipData.Item(text))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        }
+
+        @JavascriptInterface
+        fun openMika(): Boolean {
+            val mika = packageManager.getLaunchIntentForPackage("com.wangzan101.mika") ?: return false
+            runOnUiThread { startActivity(mika) }
+            return true
+        }
+    }
+
+    private inner class Pages : WebViewClient() {
+        /** Every request is answered from the app's files, or refused. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val url = request.url
+            val path = url.path.orEmpty().trimStart('/')
+            val file = if ("${url.scheme}://${url.host}" == HOME && ".." !in path) {
+                runCatching { assets.open("web/$path") }.getOrNull()
+            } else {
+                null
+            } ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
+            val kind = when (path.substringAfterLast('.')) {
+                "html" -> "text/html"
+                "js" -> "text/javascript"
+                "css" -> "text/css"
+                "woff2" -> "font/woff2"
+                "svg" -> "image/svg+xml"
+                else -> "application/octet-stream"
+            }
+            return WebResourceResponse(kind, "utf-8", file)
+        }
+
+        /** A link leaves Sally and opens in the browser. */
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url: Uri = request.url
+            if (request.hasGesture() && url.scheme in setOf("http", "https") && "${url.scheme}://${url.host}" != HOME) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+            }
+            return true
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            frame.removeView(view)
+            view.destroy()
+            open()
+            return true
+        }
+    }
+
+    private companion object {
+        const val HOME = "https://sally.invalid"
+    }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Lock, Plus, Search } from "lucide-react";
 import { api, post, when } from "./lib.js";
+import { PHONE } from "./phone.js";
 import { BackButton, Empty, Loading, Split, Top } from "./ui.jsx";
 
 const LINK = /\[\[([^[\]|#]+)(?:#[^[\]|]*)?(?:\|([^[\]]*))?\]\]/g;
@@ -266,10 +267,16 @@ export function BrainPage({ item, go, onClose, onError, onInbox }) {
 
       {data && !searching && (
         <p className="muted foot">
-          Kept in the folder <code>{data.folder}</code> on your PC.{" "}
-          {data.agents.length > 0
-            ? `${data.agents.map(who).join(" and ")} can connect.`
-            : "No agent has a key yet."}
+          {PHONE ? (
+            "Kept in this app. Mika can't read them yet."
+          ) : (
+            <>
+              Kept in the folder <code>{data.folder}</code> on your PC.{" "}
+              {data.agents.length > 0
+                ? `${data.agents.map(who).join(" and ")} can connect.`
+                : "No agent has a key yet."}
+            </>
+          )}
         </p>
       )}
       </div>

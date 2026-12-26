@@ -1,6 +1,7 @@
 name: Phone app
 
-# Builds the Android app from this branch only. It never releases anything.
+# Builds and tests the Android app, from this branch only. It releases nothing
+# and holds no key: the app comes out unsigned and is signed somewhere else.
 on:
   push:
     branches: [feat/phone-app]
@@ -14,13 +15,69 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - name: What this computer has
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - name: Build the screens
         run: |
-          echo "$ANDROID_HOME"; ls "$ANDROID_HOME" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/platforms"
-          ls -l /dev/kvm; java -version; gradle --version | head -5; node --version
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep "system-images;android-3[4-6].*x86_64" | head
+          npm ci --prefix web --no-audit --no-fund
+          node phone/web/build.mjs
+
+      - name: Test Sally's rules and her link to Mika
+        run: phone/android/gradlew --no-daemon -p phone/core test
+
+      - name: Build the app
+        run: |
+          phone/android/gradlew --no-daemon -p phone/android :app:assembleRelease
+          mkdir out
+          cp phone/android/app/build/outputs/apk/release/app-release-unsigned.apk out/sally-unsigned.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" out/
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sally-unsigned
+          path: out
+          retention-days: 7
+
+      # Android installs only signed apps, so the emulator gets a copy with a
+      # key made here and thrown away with this machine.
+      - name: Tap through it on an emulator
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          (yes || true) | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_6
+
+          password="$(openssl rand -hex 12)"
+          keytool -genkeypair -keystore throwaway.jks -alias test -keyalg RSA -keysize 2048 -validity 2 \
+            -dname CN=throwaway -storepass "$password" -keypass "$password"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks throwaway.jks --ks-pass "pass:$password" \
+            --out test.apk out/sally-unsigned.apk
+
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -memory 3072 > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          python3 phone/test/on_phone.py test.apk pictures
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7

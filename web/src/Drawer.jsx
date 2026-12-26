@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { MAIN } from "./useChat.js";
 import { when } from "./lib.js";
+import { HERE } from "./phone.js";
 import { Mark } from "./ui.jsx";
 
 const SCREENS = [
@@ -144,7 +145,7 @@ export function Side({
             </button>
           </header>
           {listed.length === 0 && (
-            <p className="muted">Nothing here yet. Your chats stay on your own PC.</p>
+            <p className="muted">Nothing here yet. Your chats stay on your own {HERE}.</p>
           )}
           <ul className="chats">
             {listed.map((entry) => (

@@ -1,0 +1,394 @@
+package app.sally.core
+
+import org.json.JSONObject
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Every job, from asking you to its result.
+ *
+ * What you tap is written down first; round() then does the talking to Mika.
+ * So nothing is lost when the app closes in between, and nothing is sent twice:
+ * a job is marked as sent before it goes out, and after that Sally only ever
+ * asks about the same ID.
+ */
+class Jobs(
+    private val db: Db,
+    private val mika: () -> Mika?,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
+) {
+    // How each job's line to Mika is doing. Gone after a restart, which only
+    // means Sally looks again at once.
+    private class Line(var next: Long = 0, var fails: Int = 0, var lostSince: Long? = null, var missing: Int = 0)
+
+    private val lines = HashMap<String, Line>()
+
+    // After a refused key every try counts against Sally, so all jobs hold.
+    private var quietUntil = 0L
+
+    /* ---------- what you do ---------- */
+
+    @Synchronized
+    fun add(
+        goal: String, worker: String, channel: String, conversationId: String? = null, messageId: Long? = null,
+    ): JSONObject {
+        val text = goal.trim().take(MAX_GOAL).ifEmpty { throw Problem("Write what the job is first.") }
+        if (worker !in LABELS) throw Problem("Sally doesn't know that worker.")
+        if (worker == MIKA && mika() == null) throw Problem("Connect Mika first, under Workers.")
+
+        val risks = Gate.risks(text).let { found ->
+            // Practice changes nothing, so it only asks where there's something to show.
+            if (worker == PRACTICE) found - Gate.Risk.UNSURE else found
+        }
+        val ask = if (risks.isEmpty()) null else Ask(
+            id = newId(), kind = "start",
+            title = if (risks == listOf(Gate.Risk.UNSURE)) "Let ${LABELS[worker]} do this?"
+            else "Let ${LABELS[worker]} ${risks.joinToString(" and ") { it.title }}?",
+            quote = text,
+            effect = if (worker == PRACTICE) "This is practice, so nothing will really happen."
+            else risks.joinToString(" ") { it.effect },
+        )
+
+        val id = newId()
+        val now = nowText()
+        db.run(
+            "INSERT INTO jobs (id, goal, worker, state, brief, ask, channel, conversation_id, message_id, created_at, " +
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            id, text, worker, if (ask == null) "queued" else "asking",
+            if (ask == null) Gate.brief(text, allowed = false) else null, ask?.toJson()?.toString(),
+            channel, conversationId, messageId, now, now,
+        )
+        return job(id).also { changed(it, null) }
+    }
+
+    /** Your answer to "may it start?". [askId] ties it to the question you saw. */
+    @Synchronized
+    fun decide(id: String, askId: String, allow: Boolean) {
+        val job = row(id)
+        val ask = Ask.of(job.text("ask"))
+        if (job["state"] != "asking" || ask?.kind != "start" || ask.id != askId) {
+            throw Problem("That question isn't open any more.", 409)
+        }
+        if (allow) {
+            set(id, "state" to "queued", "ask" to null, "brief" to Gate.brief(job.text("goal")!!, allowed = true))
+        } else {
+            set(id, "state" to "stopped", "ask" to null, "result" to "You refused, so nothing was sent.")
+        }
+    }
+
+    /** Your answer to a worker's own question. */
+    @Synchronized
+    fun answer(id: String, askId: String, text: String) {
+        val job = row(id)
+        val ask = Ask.of(job.text("ask"))
+        if (job["state"] != "asking" || ask?.kind != "question" || ask.id != askId) {
+            throw Problem("That question isn't open any more.", 409)
+        }
+        val words = text.trim().take(MAX_ANSWER).ifEmpty { throw Problem("Write an answer first.") }
+        step(id, "You answered: $words")
+        set(id, "answer" to words, "answer_to" to askId, "state" to "running", "ask" to null)
+        line(id).next = 0
+    }
+
+    @Synchronized
+    fun stop(id: String) {
+        val job = row(id)
+        val state = job.text("state")
+        if (state !in ACTIVE) return
+        if (job.long("sent") == 0L) {
+            set(id, "state" to "stopped", "ask" to null, "result" to "Stopped before it started.")
+            return
+        }
+        if (job["stop_asked"] != null) return
+        set(id, "state" to "stopping", "ask" to null, "answer" to null, "stop_asked" to Instant.ofEpochMilli(clock()).toString())
+        line(id).next = 0
+    }
+
+    /** Looks at everything again now: you opened the app, or tapped "Check again". */
+    @Synchronized
+    fun lookNow(newKey: Boolean = false) {
+        if (newKey) quietUntil = 0
+        for (line in lines.values) {
+            line.next = 0
+            line.lostSince = line.lostSince?.let { clock() }
+        }
+    }
+
+    @Synchronized
+    fun job(id: String): JSONObject = asJson(row(id))
+
+    @Synchronized
+    fun all(): List<JSONObject> =
+        db.rows("SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 200").map(::asJson)
+
+    @Synchronized
+    fun busyWithMika(): Boolean = active().any { it["worker"] == MIKA && it.long("sent") == 1L }
+
+    /* ---------- the work ---------- */
+
+    /** Moves every job on, and says how long to wait. Null: nothing to do until you act. */
+    fun round(): Long? {
+        val now = clock()
+        val waits = mutableListOf<Long>()
+        for (id in synchronized(this) { active().map { it.text("id")!! } }) {
+            val line = synchronized(this) { line(id) }
+            val state = synchronized(this) { row(id) }
+            val ask = Ask.of(state.text("ask"))
+            if (state["state"] == "asking" && ask?.kind == "start") continue
+            if (line.lostSince?.let { now - it > GIVE_UP_MS } == true) continue
+            if (line.next <= now) {
+                val wait = if (state["worker"] == PRACTICE) practise(state) else follow(state, line)
+                line.next = clock() + wait
+            }
+            if (synchronized(this) { row(id)["state"] } in ACTIVE) waits += maxOf(0L, line.next - clock())
+            else synchronized(this) { lines.remove(id) }
+        }
+        return waits.minOrNull()
+    }
+
+    private fun practise(job: Map<String, Any?>): Long = synchronized(this) {
+        val id = job.text("id")!!
+        val fresh = row(id)
+        val count = db.rows("SELECT 1 FROM steps WHERE job_id = ?", id).size
+        when {
+            fresh["state"] == "stopping" -> set(id, "state" to "stopped")
+            fresh["state"] == "queued" -> set(id, "state" to "running", "sent" to 1)
+            fresh["state"] != "running" -> Unit
+            count < PRACTICE_STEPS -> {
+                step(id, "Counted ${count + 1} of $PRACTICE_STEPS")
+                if (count + 1 == PRACTICE_STEPS) {
+                    set(
+                        id, "state" to "done",
+                        "result" to "Counted to $PRACTICE_STEPS. This was practice, so nothing was really done about the goal.",
+                    )
+                } else {
+                    set(id)
+                }
+            }
+        }
+        1_000L
+    }
+
+    /** One step of the talk with Mika. The lock is free while the phone answers. */
+    private fun follow(job: Map<String, Any?>, line: Line): Long {
+        val id = job.text("id")!!
+        val link = mika()
+        val wait = quietUntil - clock()
+
+        if (link == null || wait > 0) {
+            if (job.long("sent") == 1L) {
+                unsure(id, if (link == null) "Mika isn't connected any more. Connect it again to see how this job is doing." else null)
+            } else if (link == null) {
+                fail(id, "Mika isn't connected, so nothing was sent.")
+            }
+            return maxOf(wait, 5_000L)
+        }
+
+        try {
+            if (job.long("sent") == 0L) {
+                // Written down before it goes out. If the app dies in between,
+                // Sally asks Mika about the ID instead of sending it again.
+                val mine = synchronized(this) {
+                    db.run("UPDATE jobs SET sent = 1 WHERE id = ? AND state = 'queued' AND sent = 0", id) == 1
+                }
+                if (!mine) return 0
+                link.start(id, job.text("brief")!!)
+                synchronized(this) {
+                    set(id, "arrived" to 1, *(if (row(id)["state"] == "queued") arrayOf("state" to "running") else emptyArray()))
+                }
+                return 500
+            }
+
+            val look = link.look(id)
+            line.fails = 0
+            line.lostSince = null
+            line.missing = 0
+            synchronized(this) { db.run("UPDATE jobs SET arrived = 1 WHERE id = ?", id) }
+            return take(id, look, link)
+        } catch (trouble: WorkerTrouble) {
+            return handle(id, trouble, line, firstTry = job.long("sent") == 0L)
+        }
+    }
+
+    private fun take(id: String, look: Look, link: Mika): Long {
+        val job = synchronized(this) { row(id) }
+        val stopping = job["stop_asked"] != null
+
+        when (look.state) {
+            Look.State.DONE -> synchronized(this) {
+                val late = if (stopping) "It had already finished when you asked it to stop.\n\n" else ""
+                set(id, "state" to "done", "ask" to null, "result" to late + look.result)
+            }
+            Look.State.FAILED -> fail(id, look.error ?: "Mika couldn't finish this.")
+            Look.State.STOPPED -> synchronized(this) {
+                set(
+                    id, "state" to "stopped", "ask" to null,
+                    "result" to if (stopping) "Stopped. What it did before that stays done." else "Stopped in Mika.",
+                )
+            }
+            Look.State.WORKING, Look.State.ASKING -> {
+                if (stopping) return stopping(id, job, link)
+                if (look.state == Look.State.WORKING) {
+                    synchronized(this) {
+                        if (row(id)["stop_asked"] != null) return 0
+                        look.step?.let { step(id, it) }
+                        if (row(id)["state"] != "running" || row(id)["ask"] != null) {
+                            set(id, "state" to "running", "ask" to null, "answer" to null)
+                        }
+                    }
+                    return 1_500
+                }
+                val ask = look.ask!!
+                val answer = job.text("answer")
+                if (answer != null && job.text("answer_to") == ask.id) {
+                    // Forgotten only after it arrived. A lost answer is sent
+                    // again only while Mika still asks this same question.
+                    try {
+                        link.answer(id, answer)
+                    } catch (refused: WorkerTrouble.Refused) {
+                        synchronized(this) { step(id, refused.message!!) }
+                    }
+                    synchronized(this) { set(id, "answer" to null) }
+                    return 700
+                }
+                synchronized(this) {
+                    val now = row(id)
+                    if (now["stop_asked"] != null) return 0
+                    if (now["state"] != "asking" || Ask.of(now.text("ask"))?.id != ask.id) {
+                        set(id, "state" to "asking", "ask" to ask.toJson().toString(), "answer" to null)
+                    }
+                }
+                return 2_500
+            }
+        }
+        return 0
+    }
+
+    private fun stopping(id: String, job: Map<String, Any?>, link: Mika): Long {
+        if (job.long("stop_sent") == 0L) {
+            link.stop(id)
+            synchronized(this) { set(id, "stop_sent" to 1, "state" to "stopping") }
+            return 700
+        }
+        val since = Duration.between(Instant.parse(job.text("stop_asked")), Instant.ofEpochMilli(clock()))
+        synchronized(this) {
+            if (since.seconds >= 20) step(id, STILL_FINISHING)
+            if (row(id)["state"] != "stopping") set(id, "state" to "stopping")
+        }
+        return 1_500
+    }
+
+    private fun handle(id: String, trouble: WorkerTrouble, line: Line, firstTry: Boolean): Long {
+        when (trouble) {
+            is WorkerTrouble.Refused -> {
+                if (firstTry) {
+                    fail(id, "${trouble.message} Nothing was started.")
+                    return 0
+                }
+                line.fails += 1
+                unsure(id, trouble.message)
+            }
+
+            is WorkerTrouble.KeyRefused -> {
+                quietUntil = clock() + QUIET_MS
+                if (firstTry) {
+                    fail(id, "${trouble.message} Nothing was started.")
+                    return 0
+                }
+                unsure(id, trouble.message)
+                return QUIET_MS
+            }
+
+            is WorkerTrouble.NoSuchJob -> {
+                val job = synchronized(this) { row(id) }
+                if (job.long("arrived") == 1L) {
+                    fail(id, "Mika doesn't have this job any more, so I can't tell how it ended. Check before you run it again.")
+                    return 0
+                }
+                // It may still be on its way, so one "no" isn't enough.
+                line.missing += 1
+                if (line.missing < 3) return 3_000
+                if (job["stop_asked"] != null) {
+                    synchronized(this) { set(id, "state" to "stopped", "result" to "It never reached Mika, so nothing was done.") }
+                } else {
+                    fail(id, "It never reached Mika, so nothing was done. You can safely run it again.")
+                }
+                return 0
+            }
+
+            is WorkerTrouble.Unreachable -> {
+                if (firstTry && !trouble.maybeArrived) {
+                    fail(id, "${trouble.message} Nothing was started.")
+                    return 0
+                }
+                line.fails += 1
+                val since = line.lostSince ?: clock().also { line.lostSince = it }
+                if (firstTry || clock() - since >= LOST_MS) {
+                    unsure(id, "I lost contact with Mika, so I don't know how this job is doing. I'll keep asking about this same job.")
+                }
+            }
+        }
+        return minOf(30_000L, 1_500L shl minOf(line.fails, 5))
+    }
+
+    private fun unsure(id: String, why: String?) = synchronized(this) {
+        why?.let { step(id, it) }
+        if (row(id)["state"] !in setOf("unknown", "stopping")) set(id, "state" to "unknown", "ask" to null)
+    }
+
+    private fun fail(id: String, why: String) =
+        synchronized(this) { set(id, "state" to "failed", "ask" to null, "answer" to null, "error" to why) }
+
+    /* ---------- records ---------- */
+
+    private fun line(id: String) = lines.getOrPut(id) { Line() }
+
+    private fun active() = db.rows("SELECT * FROM jobs WHERE state IN (${ACTIVE.joinToString { "'$it'" }}) ORDER BY created_at")
+
+    private fun row(id: String) =
+        db.rows("SELECT * FROM jobs WHERE id = ?", id).firstOrNull() ?: throw Problem("Task not found.", 404)
+
+    /** The same words twice in a row are one step. */
+    private fun step(id: String, text: String) {
+        val words = text.trim().take(400)
+        val last = db.rows("SELECT text FROM steps WHERE job_id = ? ORDER BY id DESC LIMIT 1", id).firstOrNull()?.text("text")
+        if (words.isEmpty() || words == last) return
+        db.run("INSERT INTO steps (job_id, text, created_at) VALUES (?, ?, ?)", id, words, nowText())
+        set(id)
+    }
+
+    private fun set(id: String, vararg values: Pair<String, Any?>) {
+        val before = row(id).text("state")
+        val columns = values.joinToString("") { "${it.first} = ?, " }
+        db.run("UPDATE jobs SET ${columns}updated_at = ? WHERE id = ?", *values.map { it.second }.toTypedArray(), nowText(), id)
+        changed(job(id), before)
+    }
+
+    private fun asJson(row: Map<String, Any?>): JSONObject {
+        val steps = db.rows("SELECT text, created_at FROM steps WHERE job_id = ? ORDER BY id", row["id"])
+        return json(
+            "id" to row["id"], "goal" to row["goal"], "worker" to row["worker"],
+            "worker_label" to LABELS[row.text("worker")], "state" to row["state"],
+            "ask" to Ask.of(row.text("ask"))?.toJson(), "result" to row["result"], "error" to row["error"],
+            "channel" to row["channel"], "conversation_id" to row["conversation_id"], "message_id" to row["message_id"],
+            "created_at" to row["created_at"], "updated_at" to row["updated_at"],
+            "total" to if (row["worker"] == PRACTICE) PRACTICE_STEPS else null,
+            "steps" to list(steps.map { json("text" to it["text"], "created_at" to it["created_at"]) }),
+        )
+    }
+
+    companion object {
+        const val PRACTICE = "practice"
+        const val MIKA = "mika"
+        val LABELS = mapOf(PRACTICE to "Practice worker", MIKA to "Mika")
+        val ACTIVE = setOf("asking", "queued", "running", "stopping", "unknown")
+        const val STILL_FINISHING = "Mika got the stop and is still finishing its current step."
+        private const val PRACTICE_STEPS = 10
+        private const val MAX_GOAL = 500
+        private const val MAX_ANSWER = 2_000
+        private const val LOST_MS = 15_000L
+        private const val QUIET_MS = 61_000L
+        private const val GIVE_UP_MS = 30 * 60_000L
+    }
+}

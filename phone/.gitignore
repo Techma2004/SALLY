@@ -1,0 +1,5 @@
+.gradle/
+build/
+local.properties
+# Built from phone/web before each build.
+android/app/src/main/assets/web/

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, Brain, ChevronRight, CircleHelp, Gauge, Search, SlidersHorizontal, Wrench,
+  ArrowLeft, Brain, ChevronRight, CircleHelp, Gauge, Search, SlidersHorizontal, Smartphone, Wrench,
 } from "lucide-react";
 import { api, post } from "./lib.js";
 import { LOOKS } from "./look.js";
-import { HelpPage, MemoryPage, SystemPage, ToolsPage } from "./Pages.jsx";
+import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
+import { PHONE } from "./phone.js";
 import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
 
 const PAGES = [
@@ -12,7 +13,7 @@ const PAGES = [
   ["tools", "Tools", Wrench, "What she can do exactly"],
   ["system", "System", Gauge, "Model, processor, RAM and disk"],
   ["help", "Help", CircleHelp, "Examples, commands and tips"],
-];
+].filter(([key]) => !PHONE || key === "help");
 
 const MOTIONS = [
   ["auto", "Follow the device", "Still when your phone saves battery or asks for less motion"],
@@ -117,7 +118,7 @@ function useSettings({ open, ask, onError }) {
   const [restarting, setRestarting] = useState(false);
 
   useEffect(() => {
-    if (!open || data) return;
+    if (!open || data || PHONE) return;
     api("/settings")
       .then(setData)
       .catch((err) => onError(err.message));
@@ -198,7 +199,7 @@ function Row({ Icon, title, hint, onClick }) {
  */
 export function SettingsSheet({
   open, panel, setPanel, onClose, look, setLook, motion, setMotion, notice, ask, onError,
-  stats, health, online, onRefresh, onTry, busy, commands,
+  stats, health, online, onRefresh, onTry, busy, commands, mika, onMika,
 }) {
   const settings = useSettings({ open, ask, onError });
   const { data, draft, setDraft, note, saving, restarting, changes } = settings;
@@ -298,23 +299,40 @@ export function SettingsSheet({
 
           <h3>Sally</h3>
           <ul className="lines">
+            {PHONE && (
+              <Row
+                Icon={Smartphone}
+                title="Mika"
+                hint={mika?.connected ? "Connected on this phone" : "Not connected yet"}
+                onClick={onMika}
+              />
+            )}
             {PAGES.map(([key, name, Icon, hint]) => (
               <Row key={key} Icon={Icon} title={name} hint={hint} onClick={() => show(key)} />
             ))}
           </ul>
 
-          <h3>On your PC</h3>
-          {!data && <Loading rows={3} />}
-          <ul className="lines">
-            {groups.map((one) => (
-              <Row
-                key={one.name}
-                title={one.name}
-                hint={one.fields.map((field) => field.label).join(", ")}
-                onClick={() => show(`group:${one.name}`)}
-              />
-            ))}
-          </ul>
+          {PHONE ? (
+            <p className="muted foot">
+              Sally {health?.version}. Your chats, jobs and notes are kept on this phone only.
+              Removing the app removes them too.
+            </p>
+          ) : (
+            <>
+              <h3>On your PC</h3>
+              {!data && <Loading rows={3} />}
+              <ul className="lines">
+                {groups.map((one) => (
+                  <Row
+                    key={one.name}
+                    title={one.name}
+                    hint={one.fields.map((field) => field.label).join(", ")}
+                    onClick={() => show(`group:${one.name}`)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
           {data && (
             <p className="muted foot">
               These are kept in the .env file on your PC. For safety, some can&rsquo;t be changed
@@ -367,7 +385,8 @@ export function SettingsSheet({
         {panel === "system" && (
           <SystemPage stats={stats} health={health} online={online} onRefresh={onRefresh} />
         )}
-        {panel === "help" && (
+        {panel === "help" && PHONE && <PhoneHelp commands={commands} />}
+        {panel === "help" && !PHONE && (
           <HelpPage onError={onError} onTry={onTry} busy={busy} commands={commands} />
         )}
         {group && (

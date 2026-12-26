@@ -129,3 +129,8 @@
   h1 { font-size: 34px; }
   .page .page-in { max-width: 760px; }
 }
+
+/* Connecting Mika */
+.how { display: grid; gap: 10px; margin: 4px 0 16px; padding-left: 22px; line-height: 1.45; }
+.how li::marker { color: var(--muted); }
+.worked { margin-top: 12px; color: var(--track); font-weight: 500; }

@@ -1,6 +1,9 @@
-// Who can do a job. Mika and Hermes join when their adapters exist: until then
-// they are shown as not connected, and no job can be given to them.
-export const WORKERS = [
+import { PHONE } from "./phone.js";
+
+// Who can do a job. In the Android app Mika can be connected. Everywhere else
+// Mika and Hermes join when their adapters exist: until then they are shown as
+// not connected, and no job can be given to them.
+export const listWorkers = (mika) => [
   {
     id: "practice",
     name: "Practice worker",
@@ -11,9 +14,11 @@ export const WORKERS = [
   {
     id: "mika",
     name: "Mika",
-    place: "Your phone",
-    ready: false,
-    about: "Will read web pages and work with files on your phone.",
+    place: PHONE ? "This phone" : "Your phone",
+    ready: Boolean(mika?.connected),
+    about: mika?.connected
+      ? "Reads web pages, works with files, and uses apps once you've set that up in Mika."
+      : "Will read web pages and work with files on your phone.",
   },
   {
     id: "hermes",
@@ -23,3 +28,6 @@ export const WORKERS = [
     about: "Will sort files and do longer work on your PC.",
   },
 ];
+
+/** Who gets a job when you don't choose: Mika, once it's connected. */
+export const usual = (workers) => (workers.find((one) => one.id === "mika" && one.ready) || workers[0]).id;

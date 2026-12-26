@@ -149,3 +149,6 @@
 .worker .muted { margin-top: 6px; font-size: 15px; }
 .worker-job { display: flex; align-items: center; gap: 9px; min-height: 44px; margin-top: 6px; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .worker .secondary { margin-top: 10px; }
+
+/* A worker's own question */
+.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

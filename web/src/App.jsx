@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
 import { BrainPage } from "./Brain.jsx";
 import { ChatPage } from "./Chat.jsx";
+import { MikaSheet } from "./Connect.jsx";
 import { Bar, Side } from "./Drawer.jsx";
 import { SettingsSheet } from "./Settings.jsx";
 import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
@@ -9,9 +10,11 @@ import { WorkersPage } from "./Workers.jsx";
 import { OFFLINE, TOUCH, api, getUserId, isWide, post, share } from "./lib.js";
 import { LOOKS, useKeyboard, useLook, useMedia } from "./look.js";
 import { useDrag, useMotion } from "./motion.js";
+import { PHONE } from "./phone.js";
 import { Menu, Shell, Toast, useAsk } from "./ui.jsx";
 import { useChat } from "./useChat.js";
 import { usePlace } from "./usePlace.js";
+import { listWorkers, usual } from "./workers.js";
 import "./styles/base.css";
 import "./styles/shell.css";
 import "./styles/chat.css";
@@ -85,6 +88,8 @@ function App() {
   const [motion, setMotion] = useMotion();
   const [ask, askDialog] = useAsk();
   const [taskSheet, setTaskSheet] = useState(false);
+  const [mikaSheet, setMikaSheet] = useState(false);
+  const [mika, setMika] = useState(null);
   const [settings, setSettings] = useState({ open: false, panel: "" });
   const [menu, setMenu] = useState(NO_MENU);
   const [finding, setFinding] = useState(false);
@@ -105,6 +110,7 @@ function App() {
 
   const fail = (err) => setError(err.message);
   const say = (text) => setWord({ text });
+  const workers = listWorkers(mika);
 
   const refreshStatus = () =>
     Promise.all([api("/health"), api("/system/stats")])
@@ -128,6 +134,7 @@ function App() {
 
     refreshStatus().catch(() => {});
     lookInbox();
+    if (PHONE) api("/mika").then(setMika, fail);
     chat.load().catch((err) => !cancelled && err.message !== OFFLINE && fail(err));
 
     const poll = () => {
@@ -325,7 +332,25 @@ function App() {
         { method: "POST" }
       ).catch(fail),
     onDecide: (task, allow) =>
-      post(`/tasks/${encodeURIComponent(task.id)}/decide`, { allow, user_id: userId }).catch(fail),
+      post(`/tasks/${encodeURIComponent(task.id)}/decide`, {
+        allow, ask_id: task.ask.id, user_id: userId,
+      }).catch(fail),
+    onAnswer: (task, text) =>
+      post(`/tasks/${encodeURIComponent(task.id)}/answer`, {
+        text, ask_id: task.ask.id, user_id: userId,
+      }).catch(fail),
+    onCheck: () => api("/tasks/check", { method: "POST" }).catch(fail),
+    // A message the app can't answer itself, handed over as a job.
+    onHand: (answer) => {
+      const question = chat.messages[chat.messages.indexOf(answer) - 1];
+      if (!mika?.connected) setMikaSheet(true);
+      else if (question)
+        post("/tasks", {
+          goal: question.content, worker: "mika", channel: chat.channel,
+          conversation_id: chat.id, message_id: answer.id,
+        }).catch(fail);
+    },
+    mika: Boolean(mika?.connected),
     onAgain: (task) =>
       post("/tasks", {
         goal: task.goal, user_id: userId, worker: task.worker, channel: task.channel,
@@ -335,7 +360,7 @@ function App() {
     onChat: (task) => openChat(task.conversation_id),
   };
   const addTask = (goal, channel) =>
-    post("/tasks", { goal, user_id: userId, channel }).then(
+    post("/tasks", { goal, user_id: userId, worker: usual(workers), channel }).then(
       () => true,
       (err) => {
         fail(err);
@@ -370,7 +395,7 @@ function App() {
         setLook(shown[(now + 1) % shown.length]);
       },
     },
-  ];
+  ].filter(({ name }) => !PHONE || !["memory", "tools", "system"].includes(name));
   // From the help page a command has to leave the sheet first.
   const fromHelp = commands.map((command) => ({
     ...command,
@@ -388,7 +413,9 @@ function App() {
     <>
       {online === false && (
         <div className="notice enter" role="alert">
-          <span>Sally isn&rsquo;t answering. Start her on your PC, then try again.</span>
+          <span>
+            {PHONE ? OFFLINE : "Sally isn't answering. Start her on your PC, then try again."}
+          </span>
           <button className="secondary small" onClick={reconnect}>
             Try again
           </button>
@@ -472,7 +499,13 @@ function App() {
                 />
               )}
               {view === "workers" && (
-                <WorkersPage tasks={tasks} onNew={newTask} onOpen={(task) => go("tasks", task.id)} />
+                <WorkersPage
+                  workers={workers}
+                  tasks={tasks}
+                  onNew={newTask}
+                  onOpen={(task) => go("tasks", task.id)}
+                  onConnect={PHONE && (() => setMikaSheet(true))}
+                />
               )}
               {view === "brain" && (
                 <BrainPage item={item} go={go} onClose={close} onError={setError} onInbox={setInbox} />
@@ -500,6 +533,11 @@ function App() {
           health={health}
           online={online}
           onRefresh={reconnect}
+          mika={mika}
+          onMika={() => {
+            closeSettings();
+            setMikaSheet(true);
+          }}
           busy={chat.busy}
           commands={fromHelp}
           onTry={(example) => {
@@ -512,12 +550,23 @@ function App() {
           open={taskSheet}
           onClose={() => setTaskSheet(false)}
           userId={userId}
+          workers={workers}
           channel={chat.channels.find((one) => one.id === chat.channel) || chat.channels[0]}
           onStarted={(task) => {
             setTaskSheet(false);
             go("tasks", isWide() ? task.id : null);
           }}
         />
+        {PHONE && (
+          <MikaSheet
+            open={mikaSheet}
+            onClose={() => setMikaSheet(false)}
+            mika={mika}
+            onChange={setMika}
+            ask={ask}
+            say={say}
+          />
+        )}
         <Menu {...menu} onClose={() => setMenu(NO_MENU)} />
         {askDialog}
         <Toast word={word} />

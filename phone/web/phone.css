@@ -1,0 +1,2 @@
+/* The app leaves room for Android's own bars, so the page needs none. */
+html { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }

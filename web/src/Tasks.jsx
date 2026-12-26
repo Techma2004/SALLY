@@ -3,8 +3,9 @@ import {
   ArrowUp, ChevronDown, Hand, ListFilter, ListPlus, MessageSquare, RotateCcw, Search, Square,
 } from "lucide-react";
 import { clock, isFresh, post, took, when } from "./lib.js";
+import { PHONE } from "./phone.js";
 import { BackButton, Empty, Loading, Menu, Sheet, Split, Top } from "./ui.jsx";
-import { WORKERS } from "./workers.js";
+import { usual } from "./workers.js";
 
 const STATES = {
   asking: "Needs you",
@@ -28,7 +29,7 @@ const SIGNS = {
 
 const RING = 2 * Math.PI * 9.5;
 const FOLDED_KEY = "sally-folded";
-const ACTIVE = new Set(["asking", "queued", "running", "stopping"]);
+const ACTIVE = new Set(["asking", "queued", "running", "stopping", "unknown"]);
 const MAX_JOBS = 5;
 const MAX_CHARS = 500;
 
@@ -118,36 +119,91 @@ function Route({ task }) {
   );
 }
 
-/**
- * A worker asks before a step that can't be taken back. The server starts
- * sending `task.ask` with the permission gate; nothing asks before then.
- */
-export function PermissionCard({ task, onDecide }) {
+/** A worker's own question, answered with a button or in your words. */
+function Question({ task, onAnswer }) {
   const { ask } = task;
+  const [text, setText] = useState("");
+
+  const send = (event) => {
+    event.preventDefault();
+    if (text.trim()) onAnswer(task, text.trim());
+  };
+
+  return (
+    <form onSubmit={send}>
+      {ask.options?.length > 0 && (
+        <div className="options">
+          {ask.options.map((option) => (
+            <button type="button" className="secondary" key={option} onClick={() => onAnswer(task, option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <label className="field">
+        Your answer
+        <input value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} enterKeyHint="send" />
+      </label>
+      <div className="actions">
+        <button className="primary" disabled={!text.trim()}>
+          Answer
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Something a job waits for. "start" asks before a job that can't be taken
+ * back, "question" passes on what the worker asks, and "phone" is a step only
+ * you can do on the phone, so it has no button that says yes.
+ */
+export function PermissionCard({ task, onDecide, onAnswer }) {
+  const { ask } = task;
+  const kind = ask.kind || "start";
 
   return (
     <div className="permission enter" role="group" aria-label={ask.title}>
       <strong>
         <Hand size={17} aria-hidden="true" /> {ask.title}
       </strong>
-      {ask.detail && <blockquote>{ask.detail}</blockquote>}
-      <p>{ask.effect}</p>
-      <div className="actions">
-        <button className="primary" onClick={() => onDecide(task, true)}>
-          Allow once
-        </button>
-        <button className="secondary" onClick={() => onDecide(task, false)}>
-          Refuse
-        </button>
-      </div>
+      {(ask.quote || ask.detail) && <blockquote>{ask.quote || ask.detail}</blockquote>}
+      {ask.effect && <p>{ask.effect}</p>}
+      {kind === "question" && <Question key={ask.id} task={task} onAnswer={onAnswer} />}
+      {kind === "phone" && PHONE && (
+        <div className="actions">
+          <button className="primary" onClick={() => PHONE.openMika()}>
+            Open Mika
+          </button>
+        </div>
+      )}
+      {kind === "start" && (
+        <div className="actions">
+          <button className="primary" onClick={() => onDecide(task, true)}>
+            Allow once
+          </button>
+          <button className="secondary" onClick={() => onDecide(task, false)}>
+            Refuse
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-const latest = (task) =>
-  task.error || task.result || task.steps.at(-1)?.text || "Waiting for a free place";
+/** A job that hasn't started is refused, not stopped. */
+const canStop = ({ state, ask }) =>
+  ["queued", "running", "unknown"].includes(state) ||
+  (state === "asking" && ["question", "phone"].includes(ask?.kind));
 
-export function TaskCard({ task, onOpen, onStop, onDecide, current }) {
+const latest = (task) =>
+  task.error ||
+  task.result ||
+  task.steps.at(-1)?.text ||
+  { asking: "Waiting for your answer", queued: "Waiting for a free place" }[task.state] ||
+  "Getting started";
+
+export function TaskCard({ task, onOpen, onStop, onDecide, onAnswer, onCheck, current }) {
   return (
     <article
       className={current ? "job current" : "job"}
@@ -171,7 +227,12 @@ export function TaskCard({ task, onOpen, onStop, onDecide, current }) {
         <Route task={task} />
         <div className="job-foot">
           <p>{latest(task)}</p>
-          {(task.state === "queued" || task.state === "running") && (
+          {task.state === "unknown" && (
+            <button className="secondary small" onClick={onCheck}>
+              Check again
+            </button>
+          )}
+          {canStop(task) && (
             <button
               className="secondary small"
               onClick={() => onStop(task)}
@@ -184,7 +245,7 @@ export function TaskCard({ task, onOpen, onStop, onDecide, current }) {
       </div>
       {task.state === "asking" && (
         <div className="branch">
-          <PermissionCard task={task} onDecide={onDecide} />
+          <PermissionCard task={task} onDecide={onDecide} onAnswer={onAnswer} />
         </div>
       )}
     </article>
@@ -208,7 +269,9 @@ function EndedRow({ task, onOpen, current }) {
   );
 }
 
-export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgain, onChat }) {
+export function TaskDetail({
+  task, onClose, closeLabel, onStop, onDecide, onAnswer, onCheck, onAgain, onChat,
+}) {
   if (!task) {
     return (
       <div className="detail">
@@ -248,7 +311,9 @@ export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgai
         </div>
       </dl>
 
-      {task.state === "asking" && <PermissionCard task={task} onDecide={onDecide} />}
+      {task.state === "asking" && (
+        <PermissionCard task={task} onDecide={onDecide} onAnswer={onAnswer} />
+      )}
 
       {(task.result || task.error) && (
         <section className={task.error ? "outcome bad" : "outcome"}>
@@ -273,6 +338,7 @@ export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgai
                   asking: "Waiting for your answer",
                   queued: "Starts when a place is free",
                   stopping: "Stopping",
+                  unknown: "No answer from the worker yet",
                 }[task.state] || "On the next step"}
               </span>
             </li>
@@ -284,7 +350,12 @@ export function TaskDetail({ task, onClose, closeLabel, onStop, onDecide, onAgai
       </section>
 
       <div className="actions">
-        {(task.state === "queued" || task.state === "running") && (
+        {task.state === "unknown" && (
+          <button className="primary" onClick={onCheck}>
+            <RotateCcw size={15} aria-hidden="true" /> Check again
+          </button>
+        )}
+        {canStop(task) && (
           <button className="secondary" onClick={() => onStop(task)}>
             <Square size={15} aria-hidden="true" /> Stop this job
           </button>
@@ -532,13 +603,15 @@ export function TasksPage({
 }
 
 /** Start jobs without the chat: one per line, and who should do them. */
-export function NewTaskSheet({ open, onClose, userId, channel, onStarted }) {
+export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarted }) {
+  const [chosen, setChosen] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const goals = text.split("\n").map((line) => line.trim()).filter(Boolean);
   const tooMany = goals.length > MAX_JOBS;
+  const worker = workers.find((one) => one.id === chosen && one.ready)?.id || usual(workers);
 
   const start = async (event) => {
     event.preventDefault();
@@ -553,6 +626,7 @@ export function NewTaskSheet({ open, onClose, userId, channel, onStarted }) {
         const task = await post("/tasks", {
           goal: goal.slice(0, MAX_CHARS),
           user_id: userId,
+          worker,
           channel: channel.id,
         });
         first ||= task;
@@ -584,17 +658,18 @@ export function NewTaskSheet({ open, onClose, userId, channel, onStarted }) {
 
         <fieldset className="choices">
           <legend>Who should do it?</legend>
-          {WORKERS.map((worker) => (
-            <label key={worker.id} data-worker={worker.id}>
+          {workers.map((one) => (
+            <label key={one.id} data-worker={one.id}>
               <input
                 type="radio"
                 name="worker"
-                defaultChecked={worker.ready}
-                disabled={!worker.ready}
+                checked={one.id === worker}
+                onChange={() => setChosen(one.id)}
+                disabled={!one.ready}
               />
               <span>
-                <strong>{worker.name}</strong>
-                <small>{worker.ready ? worker.about : "Not connected yet"}</small>
+                <strong>{one.name}</strong>
+                <small>{one.ready ? one.about : "Not connected yet"}</small>
               </span>
             </label>
           ))}
