@@ -167,6 +167,7 @@ class Phone(
 
         var proposed = emptyList<String>()
         var near = false
+        var reaction: String? = null
         val said = try {
             when {
                 model != null -> {
@@ -175,9 +176,15 @@ class Phone(
                     val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString())
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
-                    val reply = model.talk(context.turns, context.tools, stopped) { text ->
+                    val onText = { text: String ->
                         start()
                         send(json("type" to "token", "text" to text))
+                    }
+                    var reply = model.talk(context.turns, context.tools, stopped, onText)
+                    reaction = reply.reaction
+                    if (reaction != null && reply.text.isEmpty() && reply.jobs.isEmpty() && reply.wants.isEmpty()) {
+                        // Only an emoji came. Ask once more, for the words.
+                        reply = model.talk(context.turns, context.tools - Model.Tool.REACT, stopped, onText)
                     }
                     val wanted = reply.wants.mapNotNull { context.numbered[it] }.filter { it.text("result") != null }
                     if (wanted.isNotEmpty()) {
@@ -211,6 +218,7 @@ class Phone(
         old?.let { store.forgetAnswer(chatId, it) }
         val ms = (System.nanoTime() - begun) / 1_000_000
         val answerId = store.say(chatId, "assistant", said, route = route, ms = ms)
+        reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
         goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId) }
         // The model only proposes. It starts by itself only when it looks
@@ -220,7 +228,7 @@ class Phone(
         send(
             json(
                 "type" to "done", "answer" to said, "message_id" to answerId, "conversation_id" to chatId,
-                "route" to route, "elapsed_ms" to ms, "trace" to null,
+                "route" to route, "elapsed_ms" to ms, "trace" to null, "user_message_id" to question, "reaction" to reaction,
             ),
         )
     }

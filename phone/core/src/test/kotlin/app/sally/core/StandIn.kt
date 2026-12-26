@@ -141,6 +141,7 @@ class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
     @Volatile var status = 200
     @Volatile var script: (JSONObject) -> List<String> = { listOf(text("Hello"), text(" there"), "[DONE]") }
     @Volatile var headers = ""
+    @Volatile var complaint = "Incorrect API key provided"
 
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
         executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -150,7 +151,7 @@ class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
             val right = call.requestHeaders.getFirst("Authorization") == "Bearer $key"
             when {
                 !right || status != 200 -> {
-                    val wrong = """{"error":{"message":"Incorrect API key provided: ${call.requestHeaders.getFirst("Authorization")}"}}""".toByteArray()
+                    val wrong = """{"error":{"message":"$complaint: ${call.requestHeaders.getFirst("Authorization")}"}}""".toByteArray()
                     call.sendResponseHeaders(if (right) status else 401, wrong.size.toLong())
                     call.responseBody.use { it.write(wrong) }
                 }
@@ -177,6 +178,12 @@ class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
 
     companion object {
         fun text(words: String) = json("choices" to list(listOf(json("delta" to json("content" to words))))).toString()
+        fun react(emoji: String) = json(
+            "choices" to list(listOf(json("delta" to json("tool_calls" to list(listOf(
+                json("index" to 5, "function" to json("name" to "react_to_message", "arguments" to json("emoji" to emoji).toString())),
+            )))))),
+        ).toString()
+
         fun job(goal: String): List<String> {
             val arguments = json("job" to goal).toString()
             fun part(values: JSONObject) =

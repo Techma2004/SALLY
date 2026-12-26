@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { blocks, pieces } from "./markdown.js";
 import { Shell } from "./ui.jsx";
@@ -110,8 +110,11 @@ function Block({ block }) {
 
 const Blocks = ({ list }) => list.map((block, at) => <Block block={block} key={at} />);
 
-/** Markdown from a model or a worker, shown as text and never as HTML. */
-export function Rich({ text, streaming = false }) {
+/**
+ * Markdown from a model or a worker, shown as text and never as HTML. It is
+ * only read again when it changes, so a long chat stays quick.
+ */
+export const Rich = memo(function Rich({ text, streaming = false }) {
   return (
     <Streaming.Provider value={streaming}>
       <div className="rich">
@@ -120,4 +123,4 @@ export function Rich({ text, streaming = false }) {
       </div>
     </Streaming.Provider>
   );
-}
+});

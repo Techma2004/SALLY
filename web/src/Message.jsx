@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, ThumbsDown, ThumbsUp,
+  Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, ThumbsDown, ThumbsUp,
 } from "lucide-react";
 import { clock, copy, share } from "./lib.js";
 import { flyFrom } from "./motion.js";
+import { PHONE } from "./phone.js";
 import { PHONE } from "./phone.js";
 import { Rich } from "./Rich.jsx";
 import { TaskCard } from "./Tasks.jsx";
@@ -183,7 +184,7 @@ function useHold(onHold) {
  * The message, lifted out of a blurred page: reactions above, what you can do
  * below, and its words free to select.
  */
-export function LiftedMessage({ lifted, onClose, onReact, onReply, onSources, say }) {
+export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSources, say }) {
   const ref = useRef(null);
   const bodyRef = useRef(null);
   const pressed = useRef(false);
@@ -244,6 +245,14 @@ export function LiftedMessage({ lifted, onClose, onReact, onReply, onSources, sa
                   {mark}
                 </button>
               ))}
+              {PHONE && <button
+                className="more-emoji"
+                style={{ "--at": REACTIONS.length }}
+                aria-label="More emojis"
+                onClick={does(onMore)}
+              >
+                <SmilePlus size={22} aria-hidden="true" />
+              </button>}
             </div>
           )}
           <div className="lifted" ref={bodyRef}>
@@ -290,6 +299,11 @@ export function Message({
       {item.reaction}
     </button>
   );
+  const hers = item.sally_reaction && (
+    <span className="reaction hers" role="img" aria-label={`Sally reacted with ${item.sally_reaction}`}>
+      {item.sally_reaction}
+    </span>
+  );
   const more = !item.streaming && (
     <button className="quiet more" onClick={() => lift()} aria-label="More for this message">
       <Ellipsis size={17} />
@@ -303,6 +317,7 @@ export function Message({
         <div className={`said${item.from ? "" : item.fresh ? " fresh" : ""}${lit ? " lit" : ""}`} ref={ref} {...hold}>
           {item.reply_to != null && <Quote item={quoted} onOpen={() => onJump(item.reply_to)} />}
           {item.content}
+          {hers}
           {reaction}
         </div>
       </div>

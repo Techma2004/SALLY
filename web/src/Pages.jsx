@@ -253,6 +253,13 @@ export function PhoneHelp({ commands }) {
         </p>
       </section>
       <section className="group">
+        <h2>Reactions</h2>
+        <p>
+          Hold a message to react to it. Sally sees your reaction with your next message, and can
+          react to yours. A reaction never allows a job: that takes its own button.
+        </p>
+      </section>
+      <section className="group">
         <h2>If the connection drops</h2>
         <p>
           Sally asks Mika about the same job and never sends it twice. Until she knows, the job

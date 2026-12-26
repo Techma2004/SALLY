@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private val app get() = application as SallyApp
     private val calls = Executors.newFixedThreadPool(4)
     private val showing = AtomicBoolean()
+    @Volatile private var shown = ""
     private val talks = ConcurrentHashMap<Int, AtomicBoolean>()
 
     @Volatile var visible = false
@@ -158,8 +159,11 @@ class MainActivity : Activity() {
         frame.postDelayed({
             showing.set(false)
             if (!isDestroyed && !calls.isShutdown) calls.execute {
-                val tasks = app.phone.handle("GET", "/tasks", null).body.put("type", "tasks")
-                run("window.sallyTasks?.(${JSONObject.quote(tasks.toString())})")
+                val tasks = app.phone.handle("GET", "/tasks", null).body.put("type", "tasks").toString()
+                // Drawing the same list again would only cost time.
+                if (tasks == shown) return@execute
+                shown = tasks
+                run("window.sallyTasks?.(${JSONObject.quote(tasks)})")
             }
         }, 80)
     }

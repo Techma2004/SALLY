@@ -285,6 +285,10 @@ export function useChat({ userId, onError, onJobs }) {
             elapsed_ms: event.elapsed_ms,
             trace: event.trace,
           }));
+          if (event.reaction) {
+            const id = event.user_message_id;
+            setMessages((now) => now.map((item) => (item.id === id ? { ...item, sally_reaction: event.reaction } : item)));
+          }
           if (event.route === "task") onJobs(event.message_id);
         } else if (event.type === "error") {
           throw new Error(event.detail);

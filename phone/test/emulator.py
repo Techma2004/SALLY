@@ -95,9 +95,10 @@ def fill(label, text):
     hide_keyboard()
 
 
-def pick(at, option):
-    """Chooses from the nth list on the screen. Android shows its choices in a window of its own."""
-    _, x, y, _ = [item for item in screen() if "Spinner" in item[3]][at]
+def pick(label, option):
+    """Chooses from a list. Android shows its choices in a window of its own."""
+    see(label)
+    _, x, y, _ = [item for item in screen() if item[0] == label][-1]
     shell(f"input tap {x} {y}")
     time.sleep(1.5)
     for _ in range(12):

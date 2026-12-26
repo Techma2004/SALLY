@@ -69,7 +69,7 @@ class Store(private val db: Db) {
 
     fun messages(chatId: String): List<JSONObject> =
         db.rows("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", chatId).map {
-            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "route", "elapsed_ms")
+            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "sally_reaction", "route", "elapsed_ms")
                 .map { key -> key to it[key] }.toTypedArray())
         }
 
@@ -110,6 +110,11 @@ class Store(private val db: Db) {
             "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             chatId, role, content, replyTo, route, ms, now,
         )
+    }
+
+    /** Sally's own reaction to something you wrote. */
+    fun sallyReacts(chatId: String, id: Long, emoji: String) {
+        db.run("UPDATE messages SET sally_reaction = ? WHERE id = ? AND chat_id = ? AND role = 'user'", emoji, id, chatId)
     }
 
     /** The question that an answer replies to. */

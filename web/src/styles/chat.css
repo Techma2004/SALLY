@@ -218,3 +218,15 @@
 .rich-table table { border-collapse: collapse; font-size: .94em; line-height: 1.4; }
 .rich-table th, .rich-table td { min-width: 5em; max-width: 18em; padding: 7px 14px 7px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--edge); }
 .web-link { display: inline; min-height: 0; padding: 0; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+/* ---------- every emoji ---------- */
+
+.reactions .more-emoji { color: var(--muted); }
+.reaction.hers { right: auto; left: 12px; }
+.emoji-head { margin: 16px 0 6px; color: var(--muted); font-size: 14px; font-weight: 500; }
+.emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
+.emojis button, .emoji-groups button { display: grid; place-items: center; min-height: 46px; font-size: 26px; line-height: 1; border-radius: 12px; }
+.emojis button:active { background: var(--sunken); }
+.emojis [aria-pressed="true"], .emoji-groups [aria-pressed="true"] { background: var(--accent-soft); }
+.emoji-groups { display: flex; margin-top: 12px; overflow-x: auto; }
+.emoji-groups button { flex: 1 0 40px; font-size: 21px; }

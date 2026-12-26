@@ -7,6 +7,7 @@ import { TOUCH } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
 import { moves } from "./motion.js";
 import { PHONE } from "./phone.js";
+import { EmojiSheet } from "./EmojiSheet.jsx";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
 import { Loading, Mark, Split, Top } from "./ui.jsx";
 
@@ -325,6 +326,7 @@ export function ChatPage({
   const restRef = useRef(0);
   const [lifted, setLifted] = useState(null);
   const [sources, setSources] = useState(null);
+  const [marking, setMarking] = useState(null);
   const [lit, setLit] = useState(null);
   const { messages, busy, loading, stickRef } = chat;
 
@@ -499,10 +501,12 @@ export function ChatPage({
         lifted={lifted}
         onClose={() => setLifted(null)}
         onReact={chat.react}
+        onMore={setMarking}
         onReply={reply}
         onSources={setSources}
         say={say}
       />
+      <EmojiSheet item={marking} onClose={() => setMarking(null)} onReact={chat.react} />
       <SourcesSheet item={sources} onClose={() => setSources(null)} />
     </div>
   );

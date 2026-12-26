@@ -38,7 +38,10 @@ def answer(request):
     last = request["messages"][-1]["content"].lower()
     everything = json.dumps(request["messages"])
     tools = [tool["function"]["name"] for tool in request.get("tools", [])]
-    if "notifications" in last and "give_mika_a_job" in tools:
+    if "passed" in last and "react_to_message" in tools:
+        yield said("Well done!")
+        yield call("react_to_message", emoji="\U0001F389")
+    elif "notifications" in last and "give_mika_a_job" in tools:
         yield call("give_mika_a_job", job="List my notifications")
     elif "tell" in last and "give_mika_a_job" in tools:
         yield said("I asked Mika to write to Ada.")

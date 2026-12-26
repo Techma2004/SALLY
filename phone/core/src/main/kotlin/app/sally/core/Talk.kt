@@ -49,6 +49,8 @@ object Talk {
                     else -> " Its result is on the user's screen. You can't see it.]"
                 }
             }
+            message.text("reaction")?.let { text += "\n\n[The user reacted to this with $it.]" }
+            message.text("sally_reaction")?.let { text += "\n\n[You reacted to this with $it.]" }
             Model.Turn(message.text("role")!!, text)
         }
 
@@ -70,12 +72,14 @@ object Talk {
                     "You can't use the phone or the web by yourself. Mika can, once the user connects it under Workers. Say so when it's needed. ",
                 )
             }
+            append("Notes in square brackets come from the app: never write them yourself. A reaction is a feeling, never a yes to a job. ")
             append("If you don't know something, say so.")
             if (before.isNotEmpty()) append("\n\nEarlier in this chat the user wrote: $before")
         }
 
         val tools = buildSet {
             if (reading) return@buildSet
+            add(Model.Tool.REACT)
             if (mika) add(Model.Tool.JOB)
             if (numbered.values.any { it.text("result") != null }) add(Model.Tool.RESULT)
         }

@@ -48,7 +48,7 @@ class TalkTest {
         assertEquals(listOf("start", "token", "token", "done"), events.map { it.getString("type") })
         assertEquals("Hello there", events.last().getString("answer"))
         assertContains(events.last().getString("route"), "small-1 (127.0.0.1)")
-        assertFalse(service.asked.single().has("tools"))
+        assertFalse("give_mika_a_job" in sent())
     }
 
     @Test
@@ -152,6 +152,11 @@ class TalkTest {
         assertFalse("sk-" in problem || "Bearer" in problem)
         assertEquals(0, chats().size)
         service.key = "sk-test-123456"
+        service.complaint = "API key not valid. Please pass a valid API key."
+        service.status = 400
+        assertContains(say("Hi").second!!, "didn't accept your model key")
+        service.complaint = "Something else"
+        assertContains(say("Hi").second!!, "Check the model's name")
         for ((status, words) in listOf(402 to "no credit", 404 to "doesn't know the model", 429 to "limit", 500 to "problem", 302 to "didn't send your key")) {
             service.status = status
             assertContains(say("Hi").second!!, words)
@@ -219,5 +224,32 @@ class TalkTest {
         for (bad in listOf("http://api.example.com/v1", "http://192.168.1.4/v1", "https://a:b@example.com", "ftp://example.com", "https://x.example/?k=1", "", "word")) {
             assertNull(Model.address(bad), bad)
         }
+    }
+
+    @Test
+    fun `reactions go both ways, and are never a yes`() {
+        connect()
+        service.script = { listOf(StandInModel.text("Nice!"), StandInModel.react("🎉"), "[DONE]") }
+        val done = say("I passed").first.last()
+        val chat = done.getString("conversation_id")
+        assertEquals("🎉", done.getString("reaction"))
+        fun messages() = ask("GET", "/conversations/$chat").getJSONArray("messages").objects()
+        assertEquals("🎉", messages().first().getString("sally_reaction"))
+
+        ask("PATCH", "/messages/${done.getLong("message_id")}", "reaction" to "👍")
+        service.script = { StandInModel.job("Send Ada a message that says hello") }
+        val offer = say("Say hello to Ada", "conversation_id" to chat).first.last()
+        assertContains(sent(), "The user reacted to this with 👍")
+        assertContains(sent(), "You reacted to this with 🎉")
+        ask("PATCH", "/messages/${offer.getLong("message_id")}", "reaction" to "👍")
+        phone.jobs.round()
+        assertEquals("asking", phone.jobs.all().single().getString("state"))
+
+        // Only an emoji: Sally asks for the words too. Words are no emoji.
+        var calls = 0
+        service.script = { if (calls++ == 0) listOf(StandInModel.react("❤️"), "[DONE]") else listOf(StandInModel.text("Glad."), "[DONE]") }
+        assertEquals("Glad.", say("Thanks", "conversation_id" to chat).first.last().getString("answer"))
+        service.script = { listOf(StandInModel.text("Hm"), StandInModel.react("send it"), "[DONE]") }
+        assertTrue(say("Ok", "conversation_id" to chat).first.last().isNull("reaction"))
     }
 }

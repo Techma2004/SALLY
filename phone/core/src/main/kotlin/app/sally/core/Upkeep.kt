@@ -112,11 +112,12 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             );
             CREATE INDEX IF NOT EXISTS steps_by_job ON steps (job_id, id)
             """,
-            // What Mika is doing between two steps, and since when.
+            // What Mika is doing between two steps, and since when. Sally's own reactions.
             """
             ALTER TABLE jobs ADD COLUMN waiting TEXT;
             ALTER TABLE jobs ADD COLUMN waiting_since TEXT;
-            ALTER TABLE jobs ADD COLUMN round INTEGER NOT NULL DEFAULT 0
+            ALTER TABLE jobs ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE messages ADD COLUMN sally_reaction TEXT
             """,
         )
     }

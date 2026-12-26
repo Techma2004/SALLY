@@ -19,8 +19,8 @@ class Model(private val address: String, private val name: String, private val k
 
     class Turn(val role: String, val text: String)
 
-    /** [jobs]: what the model proposes to hand to Mika. [wants]: results it would need to read. */
-    class Reply(val text: String, val jobs: List<String>, val wants: List<Int>, val stopped: Boolean)
+    /** [jobs]: what the model proposes to hand to Mika. [wants]: results it would need to read. [reaction]: an emoji for your message. */
+    class Reply(val text: String, val jobs: List<String>, val wants: List<Int>, val reaction: String?, val stopped: Boolean)
 
     /** What the model may ask of Sally. Neither does anything by itself. */
     enum class Tool(val called: String, val field: String, val spec: String) {
@@ -39,10 +39,18 @@ class Model(private val address: String, private val name: String, private val k
             "parameters":{"type":"object","properties":{"number":{"type":"integer","description":"The number of the job."}},
             "required":["number"]}}}""",
         ),
+        REACT(
+            "react_to_message", "emoji",
+            """{"type":"function","function":{"name":"react_to_message",
+            "description":"Put one emoji on the user's last message, as people do in a chat. Use it now and then, when it fits. Always write your answer as well.",
+            "parameters":{"type":"object","properties":{"emoji":{"type":"string","description":"One emoji."}},
+            "required":["emoji"]}}}""",
+        ),
     }
 
     /** The models this key can use, or an empty list when the service doesn't say. */
     fun names(): List<String> = open("models", null) { line ->
+        if (line.responseCode == 400 && badKey(line)) throw trouble(401)
         if (line.responseCode in setOf(400, 404, 405, 501)) return@open emptyList()
         if (line.responseCode != 200) throw trouble(line.responseCode)
         val all = runCatching { JSONObject(line.inputStream.readBytes().decodeToString()).getJSONArray("data") }.getOrNull()
@@ -57,12 +65,13 @@ class Model(private val address: String, private val name: String, private val k
         if (tools.isNotEmpty()) body.put("tools", list(tools.map { JSONObject(it.spec) }))
 
         return open("chat/completions", body) { line ->
-            if (line.responseCode == 400 && tools.isNotEmpty()) {
+            val wrongKey = line.responseCode == 400 && badKey(line)
+            if (line.responseCode == 400 && tools.isNotEmpty() && !wrongKey) {
                 // Some models can't use tools. They can still talk.
                 line.disconnect()
                 return@open talk(turns, emptySet(), stopped, onText)
             }
-            if (line.responseCode != 200) throw trouble(line.responseCode)
+            if (line.responseCode != 200) throw trouble(if (wrongKey) 401 else line.responseCode)
             if (line.contentType.orEmpty().contains("json")) whole(line, tools, onText) else stream(line, tools, stopped, onText)
         }
     }
@@ -86,7 +95,7 @@ class Model(private val address: String, private val name: String, private val k
 
         line.inputStream.bufferedReader().use { reader ->
             while (true) {
-                if (stopped()) return Reply(withoutThoughts(said.toString()).trim(), emptyList(), emptyList(), stopped = true)
+                if (stopped()) return Reply(withoutThoughts(said.toString()).trim(), emptyList(), emptyList(), null, stopped = true)
                 val event = try { reader.readLine() } catch (error: IOException) { null } ?: break
                 if (!event.startsWith("data:")) continue
                 val data = event.removePrefix("data:").trim()
@@ -126,7 +135,7 @@ class Model(private val address: String, private val name: String, private val k
         fun of(tool: Tool) = calls.filter { tool in tools && it.first == tool.called }.mapNotNull { (_, arguments) ->
             runCatching { JSONObject(arguments).text(tool.field) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         }.distinct().take(3)
-        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, stopped = false)
+        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, of(Tool.REACT).firstOrNull(::isEmoji), stopped = false)
     }
 
     /** Some models write their thinking into the answer, between these marks. */
@@ -167,9 +176,16 @@ class Model(private val address: String, private val name: String, private val k
         }
     }
 
+    /** Gemini answers 400 for a wrong key. Its text is only looked at, never shown. */
+    private fun badKey(line: HttpURLConnection) = runCatching {
+        val words = line.errorStream.use { it.readNBytes(4_000) }.decodeToString().lowercase()
+        "api key" in words || "api_key" in words
+    }.getOrDefault(false)
+
     private fun trouble(status: Int) = ModelTrouble(
         when (status) {
             401, 403 -> "${host(address)} didn't accept your model key. Check it in Settings, under Sally's model."
+            400 -> "${host(address)} refused that. Check the model's name in Settings, under Sally's model."
             402 -> "Your account at ${host(address)} has no credit left."
             404 -> "${host(address)} doesn't know the model \"$name\". Choose another in Settings, under Sally's model."
             413 -> "That was too long for the model. Start a new chat, or write less."
@@ -197,6 +213,10 @@ class Model(private val address: String, private val name: String, private val k
             if (!here && '.' !in uri.host) return null
             return uri.toString()
         }
+
+        /** One emoji, and no words. */
+        fun isEmoji(text: String) = text.length <= 16 && text.codePointCount(0, text.length) <= 10 &&
+            text.none { it.isLetter() || it.isWhitespace() } && text.any { it.code >= 0x203C }
 
         /** Mika's Access token: 43 letters and digits, with none of the usual starts of a model key. */
         fun looksLikeMika(key: String) = Regex("[A-Za-z0-9_-]{43}").matches(key) && !looksLikeModel(key)
