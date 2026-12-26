@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import threading
@@ -19,6 +20,15 @@ from core.config import PROJECT_ROOT, settings
 from core.gateway.gateway import Gateway
 from core.gateway.security import enforce_rate_limit, require_local_or_api_key
 from core.gateway.whatsapp import WhatsAppGateway
+from core.tasks import (
+    PracticeWorker,
+    Task,
+    TaskLimitError,
+    TaskManager,
+    TaskStore,
+    task_goals,
+)
+from core.tasks.parse import MAX_GOAL_CHARS, MAX_GOALS
 
 _PROTECTED = [Depends(require_local_or_api_key), Depends(enforce_rate_limit)]
 
@@ -29,6 +39,12 @@ WEB_DIST = ROOT / "web" / "dist"
 gateway = Gateway()
 whatsapp_gateway = WhatsAppGateway(gateway)
 WEB_PORT = settings.server.port
+task_manager = TaskManager(
+    TaskStore(gateway.coordinator.memory.store.db_path),
+    [PracticeWorker()],
+    slots=settings.agent.max_subagents,
+)
+
 
 def _preload_model() -> None:
     try:
@@ -45,6 +61,9 @@ async def lifespan(_app: FastAPI):
     # so the first message does not pay the model-load delay.
     if os.getenv("LLM_PRELOAD", "false").strip().lower() in {"1", "true", "yes"}:
         threading.Thread(target=_preload_model, daemon=True).start()
+
+    # Pick up tasks that were unfinished when SALLY last closed.
+    await run_in_threadpool(task_manager.recover)
 
     yield
 
@@ -90,6 +109,12 @@ class ChatResponse(BaseModel):
     trace: dict | None = None
 
 
+class TaskRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=MAX_GOAL_CHARS)
+    user_id: str = "web"
+    worker: str = "practice"
+
+
 class SettingsUpdate(BaseModel):
     values: dict[str, object]
 
@@ -129,6 +154,63 @@ def _message_dict(message) -> dict[str, object]:
         "content": message.content,
         "created_at": message.created_at.isoformat(),
     }
+
+
+def _task_dict(task: Task) -> dict[str, object]:
+    worker = task_manager.workers.get(task.worker)
+
+    return {
+        "id": task.id,
+        "goal": task.goal,
+        "worker": task.worker,
+        "worker_label": worker.label if worker else task.worker,
+        "state": task.state.value,
+        "result": task.result,
+        "error": task.error,
+        "conversation_id": task.conversation_id,
+        "message_id": task.message_id,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+        "steps": [
+            {"text": event.text, "created_at": event.created_at}
+            for event in task_manager.store.events(task.id, "step")
+        ],
+    }
+
+
+def _task_list(user_id: str) -> list[dict[str, object]]:
+    return [_task_dict(task) for task in task_manager.store.list(user_id)]
+
+
+def _start_from_chat(
+    goals: list[str], user_id: str, conversation_id: str
+) -> tuple[str, int]:
+    """Start the goals of a "/task" message. Returns (answer, message id)."""
+    memory = gateway.coordinator.memory
+
+    if not goals:
+        answer = "What should I work on? Write it after /task, one job per line."
+    elif len(goals) > MAX_GOALS:
+        answer = f"I can start up to {MAX_GOALS} jobs from one message."
+        goals = []
+    elif len(goals) == 1:
+        answer = "Started. You can keep chatting while it runs."
+    else:
+        answer = f"Started {len(goals)} jobs. You can keep chatting while they run."
+
+    message = memory.add_conversation_message(
+        conversation_id, role="assistant", content=answer
+    )
+
+    for goal in goals:
+        task_manager.start(
+            goal,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            message_id=message.id,
+        )
+
+    return answer, message.id
 
 
 def _sse(payload: dict[str, object]) -> str:
@@ -179,6 +261,25 @@ def chat(request: ChatRequest) -> ChatResponse:
     conversation, history = _open_conversation(request, user_id)
 
     started = time.perf_counter()
+
+    goals = task_goals(request.message)
+    if goals is not None:
+        try:
+            answer, _ = _start_from_chat(goals, user_id, conversation.id)
+        except TaskLimitError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+        return ChatResponse(
+            answer=answer,
+            status="complete",
+            task_id="task-start",
+            agent_name="tasks",
+            source=request.source,
+            conversation_id=conversation.id,
+            elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+            route="task",
+        )
+
     route = gateway.coordinator.describe_route(request.message)
 
     try:
@@ -235,9 +336,42 @@ async def chat_stream(
         user_id,
     )
 
-    route = gateway.coordinator.describe_route(payload.message)
     started = time.perf_counter()
     cancel = threading.Event()
+    goals = task_goals(payload.message)
+    route = (
+        "task"
+        if goals is not None
+        else gateway.coordinator.describe_route(payload.message)
+    )
+
+    async def task_events():
+        """Answer at once; the work carries on after this response ends."""
+        yield _sse({"type": "start", "conversation_id": conversation.id, "route": route})
+
+        try:
+            answer, message_id = await run_in_threadpool(
+                _start_from_chat, goals, user_id, conversation.id
+            )
+        except Exception as exc:
+            yield _sse({"type": "error", "detail": str(exc)})
+            return
+
+        yield _sse(
+            {
+                "type": "done",
+                "answer": answer,
+                "status": "complete",
+                "task_id": f"tasks-{message_id}",
+                "agent_name": "tasks",
+                "conversation_id": conversation.id,
+                "message_id": message_id,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
+                "route": route,
+                "error": None,
+                "trace": None,
+            }
+        )
 
     async def events():
         yield _sse(
@@ -311,7 +445,7 @@ async def chat_stream(
             cancel.set()
 
     return StreamingResponse(
-        events(),
+        events() if goals is None else task_events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -366,6 +500,76 @@ def get_conversation(
             for message in memory.conversation_messages(conversation.id)
         ],
     }
+
+
+@app.post("/tasks", dependencies=_PROTECTED)
+def create_task(payload: TaskRequest) -> dict[str, object]:
+    try:
+        task = task_manager.start(
+            payload.goal,
+            user_id=_user_id(payload.user_id),
+            worker=payload.worker,
+        )
+    except TaskLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return _task_dict(task)
+
+
+@app.get("/tasks", dependencies=_PROTECTED)
+def list_tasks(user_id: str = Query(default="web")) -> dict[str, object]:
+    return {"tasks": _task_list(_user_id(user_id))}
+
+
+@app.get("/tasks/stream", dependencies=_PROTECTED)
+async def stream_tasks(
+    request: Request,
+    user_id: str = Query(default="web"),
+) -> StreamingResponse:
+    """Server-sent events: the task list now, then again after each change."""
+    owner = _user_id(user_id)
+
+    async def events():
+        seen = None
+        quiet_since = time.monotonic()
+
+        while not await request.is_disconnected():
+            version = task_manager.version
+
+            if version != seen:
+                seen = version
+                quiet_since = time.monotonic()
+                tasks = await run_in_threadpool(_task_list, owner)
+                yield _sse({"type": "tasks", "tasks": tasks})
+            elif time.monotonic() - quiet_since > 15:
+                quiet_since = time.monotonic()
+                yield ": still here\n\n"
+
+            await asyncio.sleep(0.4)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.post("/tasks/{task_id}/stop", dependencies=_PROTECTED)
+def stop_task(
+    task_id: str,
+    user_id: str = Query(default="web"),
+) -> dict[str, object]:
+    owner = _user_id(user_id)
+
+    if task_manager.store.get(task_id, owner) is None:
+        raise HTTPException(status_code=404, detail="Task not found.")
+
+    # False only means it had already ended; the reply shows how.
+    task_manager.stop(task_id)
+
+    return _task_dict(task_manager.store.get(task_id, owner))
 
 
 @app.get("/help", dependencies=_PROTECTED)

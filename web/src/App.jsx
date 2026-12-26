@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { TaskCard, TasksPage, activeCount, useTasks } from "./Tasks.jsx";
 import "./App.css";
 
 const USER_KEY = "sally-web-user-id";
@@ -361,6 +362,7 @@ function SettingField({ field, models, value, onChange }) {
 
 function App() {
   const userId = useMemo(getUserId, []);
+  const tasks = useTasks(userId);
 
   const scrollRef = useRef(null);
   const stickRef = useRef(true);
@@ -401,7 +403,7 @@ function App() {
     localStorage.setItem("sally-theme", theme);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#121413" : "#f6f5f1");
+      ?.setAttribute("content", theme === "dark" ? "#262521" : "#faf8f3");
   }, [theme]);
 
   const loadHealth = async () => {
@@ -718,6 +720,20 @@ function App() {
 
   const stopGenerating = () => abortRef.current?.abort();
 
+  const stopTask = (task) =>
+    api(
+      `/tasks/${encodeURIComponent(task.id)}/stop?user_id=${encodeURIComponent(
+        userId
+      )}`,
+      { method: "POST" }
+    ).catch((err) => setError(err.message));
+
+  const writeTask = () => {
+    setView("chat");
+    setMessage("/task ");
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+
   const sendMessage = async (prefilled) => {
     const text = (prefilled ?? message).trim();
 
@@ -809,6 +825,7 @@ function App() {
           } else {
             patchReply({
               id: `assistant-${event.task_id}`,
+              message_id: event.message_id,
               content: event.answer,
               streaming: false,
               agent_name: event.agent_name,
@@ -868,6 +885,7 @@ function App() {
 
   const tabs = [
     ["chat", "Chat"],
+    ["tasks", "Tasks"],
     ["memory", "Memory"],
     ["tools", "Tools"],
     ["system", "System"],
@@ -877,6 +895,7 @@ function App() {
 
   const commands = [
     { name: "help", hint: "What SALLY can do and how to ask", run: () => setView("help") },
+    { name: "task", hint: "Start work in the background, one job per line", run: writeTask },
     { name: "new", hint: "Start a new conversation", run: newConversation },
     { name: "history", hint: "Open conversation history", run: () => setSidebarOpen(true) },
     { name: "memory", hint: "See and manage what SALLY remembers", run: () => setView("memory") },
@@ -952,6 +971,11 @@ function App() {
               onClick={() => setView(key)}
             >
               {label}
+              {key === "tasks" && activeCount(tasks) > 0 && (
+                <span className="count" aria-label={`${activeCount(tasks)} in progress`}>
+                  {activeCount(tasks)}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -1041,6 +1065,10 @@ function App() {
         </div>
       )}
 
+      {view === "tasks" && (
+        <TasksPage tasks={tasks} onStop={stopTask} onNew={writeTask} />
+      )}
+
       {view === "chat" && (
         <main className="chat">
           <div className="scroller" ref={scrollRef} onScroll={handleScroll}>
@@ -1086,6 +1114,17 @@ function App() {
                               streaming={item.streaming}
                             />
                           </div>
+
+                          {tasks
+                            .filter(
+                              (task) =>
+                                task.message_id != null &&
+                                task.message_id === (item.message_id ?? item.id)
+                            )
+                            .reverse()
+                            .map((task) => (
+                              <TaskCard key={task.id} task={task} onStop={stopTask} />
+                            ))}
 
                           {openDetails === item.id && item.trace && (
                             <TraceDetails trace={item.trace} />
