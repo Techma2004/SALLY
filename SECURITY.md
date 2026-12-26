@@ -26,7 +26,7 @@ so an answer can take a while.
   no login of its own, so don't set `HOST` to a public or shared address.
 - **Secrets stay out of the repository.** Keys belong in `.env`, which Git ignores, like databases and model files.
 - **Messaging is off by default.** WhatsApp messages are accepted only with a valid signature.
-  `TELEGRAM_ALLOWED_IDS` lists the people who may use your Telegram bot.
+  Your Telegram bot answers only the people you list, and nobody while the list is empty.
 
 ## What counts as a weakness
 
