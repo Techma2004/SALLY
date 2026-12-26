@@ -1,0 +1,113 @@
+// Small helpers shared by every screen.
+
+export const USER_KEY = "sally-web-user-id";
+
+// A phone keyboard has no Shift + Enter. There Enter starts a new line, so
+// "/task" can take one job per line, and the round button sends.
+export const TOUCH = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+
+/** True when there is room for a job beside the chat. Same width as in chat.css. */
+export const isWide = () =>
+  globalThis.matchMedia?.("(min-width: 1120px)").matches ?? false;
+
+export function getUserId() {
+  let id = localStorage.getItem(USER_KEY);
+
+  if (!id) {
+    id =
+      globalThis.crypto?.randomUUID?.() ||
+      `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(USER_KEY, id);
+  }
+
+  return id;
+}
+
+export const OFFLINE = "Can't reach Sally. Is she running on your PC?";
+
+export async function api(path, options) {
+  let response;
+
+  try {
+    response = await fetch(path, options);
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    throw new Error(OFFLINE);
+  }
+
+  if (!response.ok) {
+    let detail = "";
+
+    try {
+      detail = (await response.json()).detail;
+    } catch {
+      // Non-JSON error body.
+    }
+
+    throw new Error(detail || `Request failed (${response.status}).`);
+  }
+
+  return response.json();
+}
+
+export const post = (path, body, method = "POST") =>
+  api(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+// Reads a text/event-stream response and calls onEvent for each data: line.
+export async function readEvents(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      const line = block.split("\n").find((entry) => entry.startsWith("data: "));
+      if (line) onEvent(JSON.parse(line.slice(6)));
+    }
+  }
+}
+
+/* ---------- words for times ---------- */
+
+const CLOCK = { hour: "numeric", minute: "2-digit" };
+
+export const clock = (value, seconds = false) =>
+  value
+    ? new Date(value).toLocaleTimeString([], seconds ? { ...CLOCK, second: "2-digit" } : CLOCK)
+    : "";
+
+/** "2:14 PM" today, "Yesterday", or "12 Dec". */
+export function when(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if (date >= midnight) return clock(date);
+  if (date >= midnight - 86_400_000) return "Yesterday";
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+export function took(from, to) {
+  const seconds = Math.max(0, Math.round((new Date(to) - new Date(from)) / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
+}
+
+/** Something that happened just now may move. History never does. */
+export const isFresh = (value) => Math.abs(Date.now() - new Date(value)) < 2500;

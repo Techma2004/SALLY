@@ -1,0 +1,307 @@
+/* Colours, type, motion and the pieces every screen shares.
+
+   The idea comes from Sally's own logo, where lines end in round stops: a job
+   is a line, and each finished step is a stop on it. The logo runs from cyan
+   to violet, and each worker owns one part of that range. */
+
+/* Barlow, by Jeremy Tribby, SIL Open Font License. Kept with Sally so she
+   looks the same offline and on every device. */
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url("@fontsource/barlow/files/barlow-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url("@fontsource/barlow/files/barlow-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url("@fontsource/barlow/files/barlow-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-600-normal.woff2") format("woff2"); }
+
+:root {
+  --bg: #f7f7fa;
+  --surface: #ffffff;
+  --sunken: #e9eaf2;
+  --line: #d8dae6;
+  --edge: #777c94;
+  --text: #171a2b;
+  --muted: #555a72;
+  --accent: #3f4fd6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3e7fc;
+  --alert: #8a5200;
+  --alert-soft: #fdf0d8;
+  --danger: #a8322a;
+  --danger-ink: #ffffff;
+  --danger-soft: #fae5e2;
+  --practice: #3f4fd6;
+  --mika: #7a22cf;
+  --hermes: #006f8f;
+  --mark-from: #00aee0;
+  --mark-to: #7300dc;
+  --lift: 0 8px 28px rgb(23 26 43 / 0.16);
+
+  --sans: Barlow, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --sign: "Barlow Semi Condensed", Barlow, system-ui, Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono", monospace;
+
+  --quick: 150ms;
+  --calm: 200ms;
+  --slow: 300ms;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --in: cubic-bezier(0.7, 0, 0.84, 0);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #161827;
+  --surface: #212439;
+  --sunken: #10121f;
+  --line: #373c58;
+  --edge: #8188a8;
+  --text: #e9ebf5;
+  --muted: #a8aec8;
+  --accent: #a3b4ff;
+  --accent-ink: #101842;
+  --accent-soft: #2b3263;
+  --alert: #f3bd66;
+  --alert-soft: #3a2f1a;
+  --danger: #f3a096;
+  --danger-ink: #35100c;
+  --danger-soft: #452622;
+  --practice: #a3b4ff;
+  --mika: #cfa8ff;
+  --hermes: #62d3f0;
+  --mark-from: #22c8f5;
+  --mark-to: #a868ff;
+  --lift: 0 8px 28px rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+
+[data-worker] { --track: var(--practice); }
+[data-worker="mika"] { --track: var(--mika); }
+[data-worker="hermes"] { --track: var(--hermes); }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 400 16px/1.5 var(--sans);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, p, dl, dd, ol, ul, fieldset, blockquote { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+fieldset { min-width: 0; border: 0; }
+legend { padding: 0; }
+h1 { font: 600 30px/1.12 var(--sign); text-wrap: balance; }
+h2 { font: 600 17px/1.3 var(--sign); }
+strong { font-weight: 600; }
+small { font-size: 14px; }
+
+button, input, textarea, select { margin: 0; color: inherit; font: inherit; }
+button { padding: 0; text-align: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.muted { color: var(--muted); }
+.foot { margin-top: 28px; font-size: 14px; }
+.foot code { font: 0.95em var(--mono); }
+
+/* ---------- buttons ---------- */
+
+.primary, .secondary {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 18px;
+  font-weight: 600;
+  border-radius: 12px;
+  transition: opacity var(--quick) var(--out), transform var(--quick) var(--out);
+}
+.primary { color: var(--accent-ink); background: var(--accent); }
+.primary.danger { color: var(--danger-ink); background: var(--danger); }
+.secondary { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.small { min-height: 36px; padding: 0 14px; font-size: 15px; border-radius: 10px; }
+.wide { width: 100%; }
+.primary:active, .secondary:active, .send:active { transform: scale(0.97); }
+
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+  border-radius: 12px;
+}
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  border-radius: 8px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0 0 8px -4px;
+  padding: 0 10px 0 4px;
+  color: var(--muted);
+  font-weight: 500;
+  border-radius: 10px;
+}
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+@media (hover: hover) {
+  .primary:hover:not(:disabled) { opacity: 0.88; }
+  .secondary:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--edge); }
+  .icon:hover, .quiet:hover, .back:hover { color: var(--text); background: var(--sunken); }
+}
+
+/* ---------- fields ---------- */
+
+.field { display: grid; gap: 6px; margin-top: 16px; font-weight: 500; }
+.field input, .field textarea {
+  width: 100%;
+  padding: 11px 13px;
+  font-weight: 400;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  resize: vertical;
+}
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; }
+.check input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+::placeholder { color: var(--muted); opacity: 1; }
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  margin: 18px 0 0;
+  padding: 0 14px;
+  color: var(--muted);
+  background: var(--sunken);
+  border-radius: 12px;
+}
+.search input { flex: 1; min-width: 0; height: 100%; color: var(--text); background: none; border: 0; outline: 0; }
+.search:focus-within { outline: 2px solid var(--accent); }
+
+.count {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  color: var(--accent-ink);
+  font: 600 13px/20px var(--sans);
+  text-align: center;
+  background: var(--accent);
+  border-radius: 10px;
+}
+.problem { margin-top: 12px; color: var(--danger); }
+
+/* ---------- nothing here, still loading ---------- */
+
+.empty { display: grid; justify-items: start; gap: 4px; padding: 28px 0; }
+.empty p { max-width: 38ch; color: var(--muted); }
+.empty .secondary { margin-top: 12px; }
+.empty-line { position: relative; width: 120px; height: 16px; margin-bottom: 10px; }
+.empty-line::before { content: ""; position: absolute; top: 7px; right: 0; left: 0; border-top: 2px dashed var(--edge); }
+.empty-line i { position: absolute; left: 34px; width: 16px; height: 16px; background: var(--bg); border: 2px solid var(--edge); border-radius: 50%; }
+
+.loading { display: grid; gap: 12px; padding: 20px 0; }
+.loading span { height: 58px; background: var(--sunken); border-radius: 12px; animation: wait 1.4s ease-in-out infinite; }
+.loading span:nth-child(2) { width: 82%; animation-delay: 0.1s; }
+.loading span:nth-child(3) { width: 64%; animation-delay: 0.2s; }
+
+/* ---------- a panel over the page ---------- */
+
+.sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(88dvh, 720px);
+  margin: auto 0 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  box-shadow: var(--lift);
+  opacity: 0;
+  transform: translateY(100%);
+  transition:
+    transform var(--calm) var(--in), opacity var(--calm) var(--in),
+    overlay var(--calm) allow-discrete, display var(--calm) allow-discrete;
+}
+.sheet[open] {
+  display: flex;
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--slow);
+  transition-timing-function: var(--out);
+}
+.sheet::backdrop { background: rgb(10 11 22 / 0.5); }
+.sheet-body { flex: 1; min-width: 0; padding: 8px 20px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; }
+.sheet-head h2 { font-size: 22px; }
+.sheet-head .icon { margin-right: -12px; }
+
+.sheet.left {
+  width: min(340px, 88vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0 20px 20px 0;
+  transform: translateX(-100%);
+}
+.sheet.left[open] { transform: none; }
+.sheet.left .wide { margin: 4px 0 14px; }
+
+@starting-style {
+  .sheet[open] { opacity: 0; transform: translateY(100%); }
+  .sheet.left[open] { opacity: 0; transform: translateX(-100%); }
+}
+
+@media (min-width: 900px) {
+  .sheet:not(.left) { width: 480px; margin: auto; border-radius: 20px; transform: translateY(16px); }
+  .sheet:not(.left)[open] { transform: none; }
+  .sheet.ask { width: 400px; }
+  .sheet.more { width: 300px; margin: auto auto 20px 20px; }
+  @starting-style {
+    .sheet:not(.left)[open] { opacity: 0; transform: translateY(16px); }
+  }
+}
+
+/* ---------- motion ----------
+   Only opacity and transform move, so a mid-range phone keeps up. */
+
+.enter { animation: rise var(--calm) var(--out) both; }
+.enter-side { animation: slide var(--calm) var(--out) both; }
+[data-move="back"] .enter-side { animation: none; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes slide { from { opacity: 0; transform: translateX(20px); } }
+@keyframes settle { from { opacity: 0; transform: scale(0.5); } }
+@keyframes grow { from { transform: scaleX(0); } }
+@keyframes drop { from { transform: scaleY(0); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes wait { 50% { opacity: 0.45; } }
+@keyframes ahead { 50% { opacity: 0.35; } }
+@keyframes travel { from { transform: translateX(0); } to { transform: translateX(34px); } }
+@keyframes blink { 50% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

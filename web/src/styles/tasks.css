@@ -1,0 +1,108 @@
+/* ---------- a job: what state it's in, and its line ---------- */
+
+.state { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-weight: 600; font-size: 15px; animation: settle-in var(--calm) var(--out); }
+@keyframes settle-in { from { opacity: 0; transform: translateX(-4px); } }
+.state svg { animation: settle var(--calm) var(--out); }
+[data-state="running"] .state, [data-state="stopping"] .state, [data-state="done"] .state { color: var(--track); }
+[data-state="failed"] .state, [data-state="unknown"] .state { color: var(--danger); }
+[data-state="asking"] .state { color: var(--alert); }
+
+.spin { flex: none; width: 14px; height: 14px; border: 2.5px solid var(--line); border-top-color: var(--track, var(--accent)); border-radius: 50%; animation: spin 0.9s linear infinite; }
+
+.job { position: relative; margin-top: 12px; padding: 14px 16px 12px; background: var(--surface); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.job.current { box-shadow: inset 0 0 0 2px var(--track); }
+.job-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.job-top small { color: var(--muted); }
+.job-open { display: block; width: 100%; margin-top: 5px; font-weight: 600; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+/* The whole card opens the job. Its buttons stay above. */
+.job-open::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.job-open:focus-visible { outline: 0; }
+.job-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.job-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+.job-foot p { min-width: 0; color: var(--muted); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.job .secondary, .job .permission { position: relative; z-index: 1; }
+
+.route { display: flex; height: 12px; margin: 12px 0 8px; }
+.route i { position: relative; flex: 0 1 34px; min-width: 12px; }
+.route i:first-child { flex: none; width: 12px; }
+.route i::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; background: var(--track); border-radius: 50%; }
+.route i + i::before { content: ""; position: absolute; top: 5px; right: 6px; left: -6px; height: 2px; background: var(--track); transform-origin: 0 50%; }
+.route .fresh::before { animation: grow var(--slow) var(--out); }
+.route .fresh::after { animation: settle var(--slow) var(--out); }
+.route .next::before { right: 11px; left: -1px; background: repeating-linear-gradient(90deg, var(--edge) 0 3px, transparent 3px 6px); }
+.route .next::after { background: none; box-shadow: inset 0 0 0 2px var(--track); }
+[data-state="running"] .route .next::after { animation: ahead 1.4s ease-in-out infinite; }
+[data-state="failed"] .route, [data-state="stopped"] .route, [data-state="unknown"] .route { --track: var(--edge); }
+
+/* ---------- jobs that ended ---------- */
+
+.group { margin-top: 28px; }
+.group > h2 { display: flex; align-items: center; gap: 8px; }
+.group > h2 + .muted { margin-top: 2px; font-size: 15px; }
+.ended-list, .note-list { margin-top: 8px; border-top: 1px solid var(--line); }
+.ended { display: block; width: 100%; padding: 13px 4px; border-bottom: 1px solid var(--line); }
+.ended > span { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.ended small { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; color: var(--muted); }
+.ended .state { font-size: 14px; font-weight: 500; animation: none; }
+.ended.current, .note-row.current { margin: 0 -10px; padding-right: 14px; padding-left: 14px; width: calc(100% + 20px); background: var(--accent-soft); border-color: transparent; border-radius: 12px; }
+
+/* ---------- one job ---------- */
+
+.detail > .state { font-size: 16px; }
+.detail h1 { margin-top: 6px; overflow-wrap: anywhere; }
+.detail section { margin-top: 28px; }
+.job-facts { display: flex; flex-wrap: wrap; gap: 10px 32px; margin-top: 16px; }
+.job-facts dt { color: var(--muted); font-size: 14px; }
+.job-facts dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.outcome { padding: 14px 16px; background: var(--accent-soft); border-radius: 14px; overflow-wrap: anywhere; }
+.outcome.bad { background: var(--danger-soft); }
+
+.stops { margin-top: 12px; }
+.stops li { position: relative; display: flex; justify-content: space-between; gap: 14px; padding-left: 30px; }
+.stops span { min-width: 0; overflow-wrap: anywhere; }
+.stops time { flex: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.stops li::after { content: ""; position: absolute; top: 5px; left: 1px; width: 14px; height: 14px; background: var(--track); border-radius: 50%; }
+.stops li:not(:last-child) { padding-bottom: 18px; }
+.stops li::before { content: ""; position: absolute; top: 19px; bottom: -5px; left: 7px; width: 2px; background: var(--track); transform-origin: 50% 0; }
+.stops li:last-child::before { display: none; }
+.stops .fresh > * { animation: rise var(--slow) var(--out); }
+.stops .fresh::after { animation: settle var(--slow) var(--out); }
+.stops .next { color: var(--muted); }
+.stops li:has(+ .next)::before { background: repeating-linear-gradient(var(--edge) 0 3px, transparent 3px 6px); animation: drop var(--slow) var(--out); }
+.stops .next::after { background: none; box-shadow: inset 0 0 0 3px var(--track); }
+[data-state="running"] .stops .next::after { animation: ahead 1.4s ease-in-out infinite; }
+[data-state="failed"] .stops, [data-state="stopped"] .stops, [data-state="unknown"] .stops { --track: var(--edge); }
+
+/* ---------- a worker asks ---------- */
+
+.permission { margin-top: 12px; padding: 14px 16px 16px; background: var(--alert-soft); border-radius: 14px; }
+.permission > strong { display: flex; gap: 8px; font-size: 17px; line-height: 1.35; }
+.permission > strong svg { flex: none; margin-top: 3px; color: var(--alert); }
+.permission blockquote { margin-top: 10px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border-radius: 10px; }
+.permission p { margin-top: 10px; font-size: 15px; }
+.permission .actions { margin-top: 12px; }
+.permission .actions button { flex: 1; }
+
+/* ---------- starting one ---------- */
+
+.choices { margin-top: 20px; }
+.choices legend { font-weight: 500; }
+.choices label { display: flex; align-items: center; gap: 12px; min-height: 58px; border-bottom: 1px solid var(--line); }
+.choices input { flex: none; width: 20px; height: 20px; accent-color: var(--track); }
+.choices strong, .choices small { display: block; }
+.choices small { color: var(--muted); }
+.choices label:has(:disabled) strong { color: var(--muted); font-weight: 500; }
+
+/* ---------- workers ---------- */
+
+.worker { display: flex; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.worker > div { flex: 1; min-width: 0; }
+.worker-icon { position: relative; display: grid; flex: none; place-items: center; width: 48px; height: 48px; color: var(--surface); background: var(--track); border-radius: 50%; }
+.worker.away .worker-icon { color: var(--track); background: none; box-shadow: inset 0 0 0 2px var(--track); }
+.worker h2 { font-size: 21px; }
+.worker-place { display: flex; flex-wrap: wrap; gap: 0 14px; margin-bottom: 8px; color: var(--muted); }
+.worker-place span { color: var(--text); font-weight: 500; }
+.worker.away .worker-place span { color: var(--alert); }
+.worker .muted { margin-top: 6px; font-size: 15px; }
+.worker-job { display: flex; align-items: center; gap: 9px; min-height: 44px; margin-top: 6px; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.worker .secondary { margin-top: 10px; }

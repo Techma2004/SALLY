@@ -303,9 +303,13 @@ The current web workspace includes:
 - live system/runtime information
 - response route and elapsed-time metadata
 
+On a phone the screens are tabs at the bottom. From 900 px they move to a side list, and a job or a note opens beside its list. From 1120 px a job also opens beside the chat. The look can be light, dark or the same as the device, under **More**.
+
+The interface uses the Barlow typeface (SIL Open Font License 1.1), which is bundled so that it also works offline.
+
 ### Background Tasks
 
-In the chat, write `/task` and then one job per line. SALLY answers at once, and the jobs carry on in the background while you chat. The **Tasks** page shows live steps and a Stop button.
+In the chat, write `/task` and then one job per line. SALLY answers at once, and the jobs carry on in the background while you chat. The **Tasks** page starts jobs without the chat and shows live steps, results and a Stop button. The **Workers** page shows who can do them: Mika and Hermes aren't connected yet.
 
 For now only a practice worker exists. It counts to ten and does nothing else. Tasks are saved in the SQLite database, so an unfinished practice task continues after a restart. `AGENT_MAX_SUBAGENTS` sets how many run at the same time.
 
