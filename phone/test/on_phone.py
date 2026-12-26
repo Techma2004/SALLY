@@ -131,7 +131,7 @@ key = len(fields()) - 1
 write(key, "wrong-key-000")
 hide_keyboard()
 tap("Test and connect")
-see("accept the key")
+see("accept the access token")
 _, x, y, _ = fields()[key]
 shell(f"input tap {x} {y}")
 shell("input keyevent 123 " + " ".join(["67"] * 20))

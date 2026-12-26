@@ -213,7 +213,7 @@ class Mika(private val port: Int, private val key: () -> String?, private val ti
     private fun trouble(status: Int, error: JSONObject?, method: String): WorkerTrouble {
         val said = error?.text("message")?.take(300)
         return when (status) {
-            401 -> WorkerTrouble.KeyRefused("Mika didn't accept the key. Copy a new one in Mika and connect again.")
+            401 -> WorkerTrouble.KeyRefused("Mika didn't accept the access token. Copy a new one in Mika and connect again.")
             403 -> WorkerTrouble.KeyRefused("Mika doesn't let this app in.")
             429 -> WorkerTrouble.KeyRefused("Too many wrong tries. Mika opens again in about a minute.")
             404 -> WorkerTrouble.NoSuchJob("Mika doesn't have this job.")

@@ -159,7 +159,7 @@ class Phone(
                 val pasted = data.text("key").orEmpty()
                 val address = data.text("address").orEmpty()
                 val key = Mika.keyIn(pasted)
-                    ?: throw Problem("That doesn't look like Mika's key. In Mika, copy the Header value and paste it here.")
+                    ?: throw Problem("That doesn't look like Mika's access token. Copy it in Mika and paste it here.")
                 // Mika's whole config also names the port.
                 val port = Mika.portIn(address.ifBlank { pasted.takeIf { "://" in it }.orEmpty() })
                     ?: throw Problem("That address doesn't look right. Usually it's 127.0.0.1:${Mika.PORT}.")

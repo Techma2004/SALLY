@@ -38,7 +38,7 @@ class MikaTest {
         assertEquals("stand-in", mika.link().check().version)
 
         val wrong = assertFailsWith<WorkerTrouble.KeyRefused> { mika.link("not-the-key-999").check() }
-        assertContains(wrong.message!!, "didn't accept the key")
+        assertContains(wrong.message!!, "didn't accept the access token")
         assertFalse("not-the-key-999" in wrong.message!!)
 
         mika.abilities = listOf("tasks")

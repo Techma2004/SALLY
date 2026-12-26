@@ -81,7 +81,7 @@ class PhoneTest {
     fun `connecting tests first, and never gives the key back`() {
         assertFalse(ask("GET", "/mika").getBoolean("connected"))
         val refused = ask("PUT", "/mika", "address" to "127.0.0.1:${mika.port}", "key" to "Bearer wrong-key-1", status = 400)
-        assertContains(refused.getString("detail"), "didn't accept the key")
+        assertContains(refused.getString("detail"), "didn't accept the access token")
         assertEquals(null, vault.read())
 
         val about = ask("PUT", "/mika", "address" to "http://127.0.0.1:${mika.port}", "key" to "Bearer ${mika.key}")

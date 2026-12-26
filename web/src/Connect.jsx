@@ -40,7 +40,7 @@ export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
     event.preventDefault();
     const worked = await run(
       () => post("/mika", form, "PUT"),
-      (next) => `Connected to Mika ${next.version}. Your key is saved on this phone.`
+      (next) => `Connected to Mika ${next.version}. The token is saved on this phone.`
     );
     // The key has left the screen for good once it's saved.
     if (worked) setForm((now) => ({ ...now, key: "" }));
@@ -50,7 +50,7 @@ export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
   const disconnect = async () => {
     const yes = await ask({
       title: "Disconnect Mika?",
-      text: "Sally forgets the key. Your jobs and results stay. In Mika, remove Sally under Connected AIs too.",
+      text: "Sally forgets the token. Your jobs and results stay. In Mika, remove Sally under Connected AIs too.",
       action: "Disconnect",
     });
     if (yes && (await run(() => api("/mika", { method: "DELETE" }), () => ""))) {
@@ -66,15 +66,16 @@ export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
     <Sheet open={open} onClose={onClose} title={connected ? "Mika's connection" : "Connect Mika"}>
       <ol className="how">
         <li>
-          In Mika, open Settings, then <b>Use from other AIs</b>. Under <b>Other ways to connect</b>,
-          turn on <b>Connect through Wi-Fi</b>. Sally still only talks to this phone.
+          In Mika&rsquo;s Settings, open <b>Use from other AIs</b>, then{" "}
+          <b>Other ways to connect</b>. Turn on <b>Connect through Wi-Fi</b>. It works without
+          Wi-Fi too: Sally only talks to this phone.
         </li>
         <li>
-          Tap <b>Connect a new AI</b>, then <b>Enter the address and token</b>, and copy the{" "}
-          <b>Header value</b>.
+          On the same page, open <b>Command line and Skill</b> and copy the <b>Access token</b>.
         </li>
         <li>
-          In Settings, <b>Phone control</b>, turn <b>Autonomous mode</b> off, so Mika asks you too.
+          Back in Settings, open <b>Phone control</b> and turn <b>Autonomous mode</b> off, so Mika
+          asks you too.
         </li>
       </ol>
       <button className="secondary" type="button" onClick={openMika}>
@@ -93,7 +94,7 @@ export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
           />
         </label>
         <label className="field">
-          {connected ? "New key, only if you want to replace the saved one" : "Key (the Header value)"}
+          {connected ? "New access token, only to replace the saved one" : "Access token"}
           <input
             type="password"
             value={form.key}
