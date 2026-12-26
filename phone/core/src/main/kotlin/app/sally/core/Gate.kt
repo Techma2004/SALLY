@@ -1,5 +1,7 @@
 package app.sally.core
 
+import org.json.JSONObject
+
 /**
  * Decides whether Sally must ask before a job starts.
  *
@@ -65,6 +67,34 @@ object Gate {
         if (found.isEmpty() && looking.containsMatchIn(goal.replace(polite, ""))) return emptyList()
         return listOf(Risk.UNSURE)
     }
+
+    private val readVerbs = setOf(
+        "get", "list", "search", "find", "read", "fetch", "query", "lookup", "view", "describe", "count", "retrieve", "show", "resolve",
+    )
+    private val changing = setOf(
+        "create", "delete", "remove", "update", "send", "write", "replace", "set", "add", "edit", "run", "execute", "upsert", "insert",
+        "post", "publish", "merge", "move", "archive", "invite", "pay", "buy", "install", "upload", "submit", "cancel", "patch", "put", "do",
+    )
+
+    /** "getIssue_by-id" as get, issue, by, id. */
+    fun tokens(text: String): List<String> =
+        text.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+    /**
+     * True for a connected tool that clearly only reads. The name decides, and
+     * the service's own hints can only make Sally ask more, never less.
+     */
+    fun reads(tool: String, hints: JSONObject): Boolean {
+        val words = tokens(tool)
+        if (hints.has("readOnlyHint") && !hints.optBoolean("readOnlyHint")) return false
+        if (hints.optBoolean("destructiveHint") && !hints.optBoolean("readOnlyHint")) return false
+        if (words.any { it in changing }) return false
+        // "get_issue" starts with it, "docs_search" ends with it.
+        return words.firstOrNull() in readVerbs || words.lastOrNull() in readVerbs
+    }
+
+    /** What a tool that changes something could do. */
+    fun toolRisks(tool: String): List<Risk> = risks(tokens(tool).joinToString(" "))
 
     /** The exact words a worker gets: yours, and how far your answer reaches. */
     fun brief(goal: String, allowed: Boolean): String = goal + if (allowed) {

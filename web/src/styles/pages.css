@@ -147,3 +147,5 @@
 .guide { margin: 4px 0 18px; padding: 4px 16px; background: var(--sunken); border-radius: 14px; }
 .guide summary { padding: 12px 0; font-weight: 500; cursor: pointer; }
 .guide .secondary { margin: 8px 0 4px; }
+.server-name { margin: 22px 0 0; font-size: 17px; font-weight: 600; }
+.quiet + .server-name { margin-top: 8px; }

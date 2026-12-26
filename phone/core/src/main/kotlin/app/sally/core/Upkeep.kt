@@ -119,6 +119,19 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             ALTER TABLE jobs ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE messages ADD COLUMN sally_reaction TEXT
             """,
+            // Connected services and their tools. A copy in a file leaves them out.
+            """
+            CREATE TABLE servers (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, how TEXT NOT NULL,
+                active INTEGER NOT NULL, state TEXT NOT NULL, trouble TEXT, created_at TEXT NOT NULL
+            );
+            CREATE TABLE tools (
+                server_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, about TEXT NOT NULL,
+                schema TEXT NOT NULL, reads INTEGER NOT NULL, active INTEGER NOT NULL
+            );
+            ALTER TABLE jobs ADD COLUMN call TEXT;
+            ALTER TABLE messages ADD COLUMN used TEXT
+            """,
         )
     }
 }

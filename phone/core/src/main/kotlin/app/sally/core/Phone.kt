@@ -27,7 +27,15 @@ class Phone(
 
     private val store = Store(db)
     private val upkeep = Upkeep(db)
-    val jobs = Jobs(db, ::mika, clock, changed)
+    private val connections = Connections(db, vault)
+    val jobs = Jobs(
+        db, ::mika, clock,
+        use = { call -> connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments")) },
+        changed = changed,
+    )
+
+    /** Moves everything on. Null: nothing to do until you act. */
+    fun round(): Long? = jobs.round() ?: if (connections.signingIn) 1_000 else null
 
     private fun mika(): Mika? =
         store.setting(PORT)?.toIntOrNull()?.let { port -> vault.read("mika")?.let { key -> Mika(port, { key }) } }
@@ -68,6 +76,15 @@ class Phone(
             }
 
             "model" -> return modelPage(method, id, data)
+            "connections" -> return when {
+                id == null && method == "POST" -> connections.add(data.text("name").orEmpty(), data.text("address").orEmpty(), data.text("key").orEmpty())
+                id == null -> json("servers" to list(connections.all()))
+                action == "sign-in" -> connections.signIn(id)
+                action == "test" -> connections.test(id)
+                method == "PATCH" -> connections.change(id, data)
+                method == "DELETE" -> ok.also { connections.remove(id) }
+                else -> throw Problem("Not found.", 404)
+            }
             "chat" -> {
                 val events = mutableListOf<JSONObject>()
                 chat(data, { false }) { events += it }
@@ -168,35 +185,39 @@ class Phone(
         var proposed = emptyList<String>()
         var near = false
         var reaction: String? = null
+        var thought: Thought? = null
         val said = try {
             when {
                 model != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
-                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString())
+                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names())
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
                     val onText = { text: String ->
                         start()
                         send(json("type" to "token", "text" to text))
                     }
-                    var reply = model.talk(context.turns, context.tools, stopped, onText)
-                    reaction = reply.reaction
-                    if (reaction != null && reply.text.isEmpty() && reply.jobs.isEmpty() && reply.wants.isEmpty()) {
-                        // Only an emoji came. Ask once more, for the words.
-                        reply = model.talk(context.turns, context.tools - Model.Tool.REACT, stopped, onText)
+                    val before = all.dropLast(1).lastOrNull { it.text("role") == "user" }?.text("content").orEmpty()
+                    thought = think(model, context, "$message $before", stopped, onText) {
+                        start()
+                        send(json("type" to "using", "text" to it))
                     }
+                    val reply = thought.reply
+                    reaction = thought.reaction
+                    if (thought.used.isNotEmpty()) route += Talk.FROM_TOOLS
                     val wanted = reply.wants.mapNotNull { context.numbered[it] }.filter { it.text("result") != null }
                     if (wanted.isNotEmpty()) {
                         // Nothing leaves yet. The screen asks you, and sends this message again on your yes.
                         route = "share → ${wanted.joinToString(" ") { it.getString("id") }}"
                     } else {
-                        proposed = reply.jobs
+                        proposed = thought.jobs
                     }
                     if (reply.stopped && reply.text.isEmpty()) throw Stopped()
                     if (wanted.isNotEmpty()) {
                         "To answer that, I'd have to read what Mika found for \"${wanted[0].text("goal")}\". It stays on this phone unless you send it."
                     } else reply.text.ifEmpty {
+                        if (thought.asked.isNotEmpty()) return@ifEmpty "Here's what I'd send. It waits for you."
                         if (proposed.isEmpty()) throw ModelTrouble("The model sent an empty answer. Try again.")
                         if (proposed.size == 1) "Here's the job for Mika." else "Here are the jobs for Mika."
                     }
@@ -217,23 +238,106 @@ class Phone(
         start()
         old?.let { store.forgetAnswer(chatId, it) }
         val ms = (System.nanoTime() - begun) / 1_000_000
-        val answerId = store.say(chatId, "assistant", said, route = route, ms = ms)
+        val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = thought?.used.orEmpty())
         reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
         goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId) }
         // The model only proposes. It starts by itself only when it looks
         // something up and nothing but your own words was near it.
-        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || strange(it, message)) }
+        proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.used?.isNotEmpty() == true || strange(it, message)) }
+        thought?.asked?.forEach { (tool, details) -> jobs.addCall(tool, details, channel, chatId, answerId) }
 
         send(
             json(
                 "type" to "done", "answer" to said, "message_id" to answerId, "conversation_id" to chatId,
                 "route" to route, "elapsed_ms" to ms, "trace" to null, "user_message_id" to question, "reaction" to reaction,
+                "used" to list(thought?.used.orEmpty()),
             ),
         )
     }
 
     private class Stopped : Exception()
+
+    /** [asked]: tools that wait for your yes. [used]: tools that already looked something up. */
+    private class Thought(
+        val reply: Model.Reply, val jobs: List<String>, val reaction: String?,
+        val asked: List<Pair<Connections.Tool, JSONObject>>, val used: List<String>,
+    )
+
+    /**
+     * Lets the model look things up in your services before it answers. Only
+     * reading runs here. Everything else becomes a card that waits for you.
+     */
+    private fun think(
+        model: Model, context: Talk.Context, words: String, stopped: () -> Boolean, onText: (String) -> Unit, using: (String) -> Unit,
+    ): Thought {
+        // With one of Mika's results in view, the model gets no tools at all.
+        val alone = context.tools.isEmpty()
+        var tools = if (alone) emptyList() else connections.fitting(words)
+        var own = context.tools + if (!alone && connections.count() > tools.size) setOf(Model.Tool.FIND) else emptySet()
+        val turns = context.turns.toMutableList()
+        val jobs = mutableListOf<String>()
+        val asked = mutableListOf<Pair<Connections.Tool, JSONObject>>()
+        val used = mutableListOf<String>()
+        var reaction: String? = null
+        var seen: String? = null
+
+        for (round in 1..ROUNDS) {
+            if (round == ROUNDS) {
+                own = emptySet()
+                tools = emptyList()
+            }
+            val offers = tools.map { Model.Offer(it.id, "${it.serverName}: ${it.about.take(300)}", Mcp.simple(it.schema)) }
+            val reply = model.talk(turns, own, offers, stopped, onText)
+            reaction = reaction ?: reply.reaction
+            jobs += reply.jobs
+            val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct())
+            if (reply.stopped || reply.wants.isNotEmpty() || reply.uses.isEmpty()) return done
+
+            var more = tools
+            var looked = false
+            val answers = reply.uses.map { use ->
+                val tool = tools.firstOrNull { it.id == use.name }
+                use to when {
+                    use.name == Model.Tool.FIND.called -> {
+                        looked = true
+                        val fits = connections.fitting(use.details?.text("need").orEmpty())
+                        more = (more + fits).distinctBy { it.id }.takeLast(MOST_TOOLS)
+                        if (fits.isEmpty()) "No connected service has a tool for that." else "Now you can use: " + fits.joinToString { "${it.serverName}: ${it.title}" }
+                    }
+                    tool == null -> "The app showed this to the user. Nothing has been done yet."
+                    use.details == null -> "Those details weren't valid JSON. Nothing was done.".also { looked = true }
+                    // One service's words mustn't send anything to another by themselves.
+                    !tool.reads || (seen != null && seen != tool.server) -> {
+                        if (asked.size < 3) asked += tool to use.details
+                        "It waits for the user, who sees it with a button to allow it. It has NOT run."
+                    }
+                    stopped() -> "Stopped."
+                    else -> {
+                        looked = true
+                        seen = tool.server
+                        used += "${tool.serverName}: ${tool.title}"
+                        using("${tool.serverName}: ${tool.title}")
+                        try {
+                            val result = connections.use(tool.server, tool.name, use.details)
+                            (if (result.wrong) "It didn't work. " else "") + "<result>\n" +
+                                result.text.take(MOST_RESULT).replace(Regex("</?result>"), "") + "\n</result>"
+                        } catch (trouble: LinkTrouble) {
+                            "It didn't work: ${trouble.message}"
+                        }
+                    }
+                }
+            }
+            // Only an emoji came, so ask once more for the words.
+            val silent = reply.text.isEmpty() && jobs.isEmpty() && asked.isEmpty()
+            if (!looked && !silent) return Thought(reply, jobs.distinct(), reaction, asked, used.distinct())
+            turns += Model.Turn("assistant", "", reply.raw)
+            answers.forEach { (use, text) -> turns += Model.Turn("tool", "", json("role" to "tool", "tool_call_id" to use.id, "content" to text)) }
+            tools = more
+            own = own - Model.Tool.REACT
+        }
+        error("The last round always returns")
+    }
 
     /** A web or mail address that you didn't write yourself. */
     private fun strange(goal: String, message: String) =
@@ -340,6 +444,9 @@ class Phone(
 
     private companion object {
         const val PORT = "mika_port"
+        const val ROUNDS = 6
+        const val MOST_TOOLS = 16
+        const val MOST_RESULT = 12_000
         const val ADDRESS = "model_address"
         const val MODEL = "model_name"
         const val NO_MODEL = "I can't chat yet: I have no AI model. "

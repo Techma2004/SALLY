@@ -8,8 +8,11 @@ import kotlin.concurrent.thread
 fun main() {
     val phone = Phone(TestDb(), TestVault(), "0.1-try")
     thread(isDaemon = true) {
-        while (true) Thread.sleep((phone.jobs.round() ?: 200).coerceIn(50, 200))
+        while (true) Thread.sleep((phone.round() ?: 200).coerceIn(50, 200))
     }
+    // Two services to connect: an open one, and one that wants a sign-in.
+    StandInMcp(port = 8768)
+    StandInMcp(locked = true, port = 8769)
     HttpServer.create(InetSocketAddress("127.0.0.1", 5690), 0).apply {
         createContext("/") { call ->
             val answer = phone.handle(call.requestMethod, call.requestURI.toString(), call.requestBody.readBytes().decodeToString())

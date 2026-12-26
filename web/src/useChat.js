@@ -272,8 +272,15 @@ export function useChat({ userId, onError, onJobs }) {
               route: event.route,
             },
           ]);
+        } else if (event.type === "using") {
+          setMessages((now) => {
+            const has = now.some((item) => item.key === replyKey);
+            const next = { using: event.text, content: "" };
+            if (has) return now.map((item) => (item.key === replyKey ? { ...item, ...next } : item));
+            return now;
+          });
         } else if (event.type === "token") {
-          edit(replyKey, (item) => ({ content: item.content + event.text }));
+          edit(replyKey, (item) => ({ content: item.content + event.text, using: null }));
         } else if (event.type === "done") {
           if (!event.answer) throw new Error(event.error || "Sally returned an empty answer.");
           edit(replyKey, () => ({
@@ -283,6 +290,8 @@ export function useChat({ userId, onError, onJobs }) {
             agent_name: event.agent_name,
             route: event.route,
             elapsed_ms: event.elapsed_ms,
+            used: event.used,
+            using: null,
             trace: event.trace,
           }));
           if (event.reaction) {

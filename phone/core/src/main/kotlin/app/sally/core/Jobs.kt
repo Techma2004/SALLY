@@ -3,6 +3,7 @@ package app.sally.core
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
+import kotlin.concurrent.thread
 
 /**
  * Every job, from asking you to its result.
@@ -16,6 +17,7 @@ class Jobs(
     private val db: Db,
     private val mika: () -> Mika?,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val use: (call: JSONObject) -> Mcp.Result = { throw LinkTrouble.Failed("Nothing is connected.") },
     private val changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
 ) {
     // How each job's line to Mika is doing. Gone after a restart, which only
@@ -67,6 +69,30 @@ class Jobs(
         return job(id).also { changed(it, null) }
     }
 
+    /**
+     * One use of a connected tool that you have to allow. You see all of it: the
+     * service, the tool and every detail, as they will be sent.
+     */
+    @Synchronized
+    fun addCall(tool: Connections.Tool, arguments: JSONObject, channel: String, conversationId: String, messageId: Long): JSONObject {
+        val risks = Gate.toolRisks(tool.name)
+        val real = risks - Gate.Risk.UNSURE
+        val ask = Ask(
+            id = newId(), kind = "start", title = "Let Sally use \"${tool.title}\" in ${tool.serverName}?",
+            quote = arguments.keys().asSequence().joinToString("\n") { "$it: ${arguments.get(it)}" }.ifEmpty { "No details." },
+            effect = real.joinToString("") { it.effect + " " } + "Sally filled this in, so check it first. It goes to ${tool.serverName} as you see it.",
+        )
+        val id = newId()
+        val now = nowText()
+        db.run(
+            "INSERT INTO jobs (id, goal, worker, state, ask, channel, conversation_id, message_id, call, created_at, updated_at) " +
+                "VALUES (?, ?, ?, 'asking', ?, ?, ?, ?, ?, ?, ?)",
+            id, "${tool.serverName}: ${tool.title}", TOOLS, ask.toJson().toString(), channel, conversationId, messageId,
+            json("server" to tool.server, "server_name" to tool.serverName, "tool" to tool.name, "arguments" to arguments).toString(), now, now,
+        )
+        return job(id).also { changed(it, null) }
+    }
+
     /** Your answer to "may it start?". [askId] ties it to the question you saw. */
     @Synchronized
     fun decide(id: String, askId: String, allow: Boolean) {
@@ -76,7 +102,8 @@ class Jobs(
             throw Problem("That question isn't open any more.", 409)
         }
         if (allow) {
-            set(id, "state" to "queued", "ask" to null, "brief" to Gate.brief(job.text("goal")!!, allowed = true))
+            val brief = if (job["worker"] == TOOLS) null else Gate.brief(job.text("goal")!!, allowed = true)
+            set(id, "state" to "queued", "ask" to null, "brief" to brief)
         } else {
             set(id, "state" to "stopped", "ask" to null, "result" to "You refused, so nothing was sent.")
         }
@@ -155,7 +182,11 @@ class Jobs(
             if (state["state"] == "asking" && ask?.kind == "start") continue
             if (line.lostSince?.let { now - it > GIVE_UP_MS } == true) continue
             if (line.next <= now) {
-                val wait = if (state["worker"] == PRACTICE) practise(state) else follow(state, line)
+                val wait = when (state["worker"]) {
+                    PRACTICE -> practise(state)
+                    TOOLS -> useTool(state)
+                    else -> follow(state, line)
+                }
                 line.next = clock() + wait
             }
             if (synchronized(this) { row(id)["state"] } in ACTIVE) waits += maxOf(0L, line.next - clock())
@@ -185,6 +216,39 @@ class Jobs(
             }
         }
         1_000L
+    }
+
+    // The calls that are out right now. A call isn't sent twice, not even when
+    // the app closed before its answer came.
+    private val out = mutableSetOf<String>()
+
+    private fun useTool(job: Map<String, Any?>): Long {
+        val id = job.text("id")!!
+        val call = JSONObject(job.text("call")!!)
+        synchronized(this) {
+            if (id in out) return 500
+            if (job.long("sent") == 1L) {
+                fail(id, "Sally was closed before ${call.getString("server_name")} answered, so I don't know whether it worked. Check there before you try again.")
+                return 0
+            }
+            if (db.run("UPDATE jobs SET sent = 1 WHERE id = ? AND state = 'queued' AND sent = 0", id) != 1) return 0
+            out += id
+            set(id, "state" to "running")
+        }
+        thread(isDaemon = true, name = "tool") {
+            val answer = runCatching { use(call) }
+            synchronized(this) {
+                out -= id
+                val late = if (row(id)["stop_asked"] != null) "It was already on its way when you asked to stop.\n\n" else ""
+                val result = answer.getOrNull()
+                when {
+                    result == null -> fail(id, late + ((answer.exceptionOrNull() as? LinkTrouble)?.message ?: "It went wrong in the app."))
+                    result.wrong -> fail(id, "$late${call.getString("server_name")} says it didn't work:\n\n${result.text.take(2_000)}")
+                    else -> set(id, "state" to "done", "result" to late + result.text.ifEmpty { "Done. ${call.getString("server_name")} sent no text back." })
+                }
+            }
+        }
+        return 500
     }
 
     /** One step of the talk with Mika. The lock is free while the phone answers. */
@@ -407,7 +471,8 @@ class Jobs(
         val steps = db.rows("SELECT text, created_at FROM steps WHERE job_id = ? ORDER BY id", row["id"])
         return json(
             "id" to row["id"], "goal" to row["goal"], "worker" to row["worker"],
-            "worker_label" to LABELS[row.text("worker")], "state" to row["state"],
+            "worker_label" to (row.text("call")?.let { JSONObject(it).text("server_name") } ?: LABELS[row.text("worker")]),
+            "state" to row["state"],
             "ask" to Ask.of(row.text("ask"))?.toJson(), "result" to row["result"], "error" to row["error"],
             "channel" to row["channel"], "conversation_id" to row["conversation_id"], "message_id" to row["message_id"],
             "created_at" to row["created_at"], "updated_at" to row["updated_at"],
@@ -420,6 +485,7 @@ class Jobs(
     companion object {
         const val PRACTICE = "practice"
         const val MIKA = "mika"
+        const val TOOLS = "tools"
         val LABELS = mapOf(PRACTICE to "Practice worker", MIKA to "Mika")
         val ACTIVE = setOf("asking", "queued", "running", "stopping", "unknown")
         const val STILL_FINISHING = "Mika got the stop and is still finishing its current step."

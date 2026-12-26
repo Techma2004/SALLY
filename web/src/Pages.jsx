@@ -253,6 +253,14 @@ export function PhoneHelp({ commands }) {
         </p>
       </section>
       <section className="group">
+        <h2>Connections</h2>
+        <p>
+          Under Settings, Connections, you can add services that speak MCP. Sally may read with
+          them by herself, and what she reads goes to your model. A tool that changes something
+          shows you every detail and waits for your button.
+        </p>
+      </section>
+      <section className="group">
         <h2>Reactions</h2>
         <p>
           Hold a message to react to it. Sally sees your reaction with your next message, and can

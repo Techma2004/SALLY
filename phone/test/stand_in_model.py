@@ -3,7 +3,7 @@
     python3 phone/test/stand_in_model.py [port]
 
 What it says depends on a word in the last message: "notifications" and "tell"
-propose a job, "who" needs a result, "long" keeps talking for a minute.
+propose a job, "search" and "note" use a connected handbook, "who" needs a result, "long" keeps talking for a minute.
 """
 
 import json
@@ -35,10 +35,18 @@ def call(name, **values):
 
 def answer(request):
     """The events for one request, with a short wait before each."""
-    last = request["messages"][-1]["content"].lower()
+    last = (request["messages"][-1]["content"] or "").lower()
     everything = json.dumps(request["messages"])
     tools = [tool["function"]["name"] for tool in request.get("tools", [])]
-    if "passed" in last and "react_to_message" in tools:
+    search = next((name for name in tools if name.endswith("search_docs")), None)
+    note = next((name for name in tools if name.endswith("create_note")), None)
+    if request["messages"][-1]["role"] == "tool":
+        yield said("The handbook says **yes**.")
+    elif "search" in last and search:
+        yield call(search, query="rice")
+    elif "note" in last and note:
+        yield call(note, text="Buy rice")
+    elif "passed" in last and "react_to_message" in tools:
         yield said("Well done!")
         yield call("react_to_message", emoji="\U0001F389")
     elif "notifications" in last and "give_mika_a_job" in tools:

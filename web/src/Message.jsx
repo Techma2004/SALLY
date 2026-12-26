@@ -120,7 +120,7 @@ function sourceOf(item) {
   if (kind === "share") return "Sally wrote this from a fixed rule. Nothing Mika found was sent.";
   if (kind === "model") {
     const [, host, rest] = item.route.match(/\(([^)]*)\)(.*)/) || [];
-    return `${label} wrote this. Your message went to ${host}${rest ? ", with the result you agreed to send" : ""}. Check anything important.`;
+    return `${label} wrote this. Your message went to ${host}${rest === ", with a result" ? ", with the result you agreed to send" : rest ? ", with what the tools read" : ""}. Check anything important.`;
   }
   if (kind === "agent") return `${label}. The model wrote this, so check anything important.`;
   if (kind) return "The model on your PC wrote this from what it learned. It has no web sources, so check anything important.";
@@ -344,7 +344,9 @@ export function Message({
       data-message={item.id}
     >
       <div className={lit ? "text lit" : "text"} ref={ref} {...hold}>
+        {item.using && <p className="using" role="status">Looking in {item.using}</p>}
         <Rich text={item.content} streaming={item.streaming} />
+        {item.used?.length > 0 && <p className="used">Looked in {item.used.join(", ")}</p>}
         {reaction}
       </div>
 

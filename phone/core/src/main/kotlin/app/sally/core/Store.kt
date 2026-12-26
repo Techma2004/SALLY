@@ -1,5 +1,6 @@
 package app.sally.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
@@ -69,8 +70,9 @@ class Store(private val db: Db) {
 
     fun messages(chatId: String): List<JSONObject> =
         db.rows("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", chatId).map {
-            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "sally_reaction", "route", "elapsed_ms")
+            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "sally_reaction", "route", "elapsed_ms", "used")
                 .map { key -> key to it[key] }.toTypedArray())
+                .put("used", it.text("used")?.let { all -> JSONArray(all) } ?: JSONArray())
         }
 
     fun changeChat(id: String, patch: JSONObject): JSONObject {
@@ -103,12 +105,12 @@ class Store(private val db: Db) {
         return made
     }
 
-    fun say(chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null, ms: Long? = null): Long {
+    fun say(chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null, ms: Long? = null, used: List<String> = emptyList()): Long {
         val now = nowText()
         db.run("UPDATE chats SET updated_at = ? WHERE id = ?", now, chatId)
         return db.insert(
-            "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            chatId, role, content, replyTo, route, ms, now,
+            "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            chatId, role, content, replyTo, route, ms, used.ifEmpty { null }?.let { list(it).toString() }, now,
         )
     }
 

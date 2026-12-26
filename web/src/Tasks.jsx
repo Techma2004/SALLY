@@ -425,7 +425,7 @@ export function TaskDetail({
           </button>
         )}
         {!active && (
-          <button className="secondary" onClick={() => onAgain(task)}>
+          <button className="secondary" onClick={() => onAgain(task)} hidden={task.worker === "tools"}>
             <RotateCcw size={15} aria-hidden="true" /> Run it again
           </button>
         )}

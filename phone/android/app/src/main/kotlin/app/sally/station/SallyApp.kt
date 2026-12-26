@@ -57,7 +57,7 @@ class SallyApp : Application() {
     private fun turn() {
         next?.cancel(false)
         // One bad turn must not end the loop. Its text stays out of the log.
-        val wait = runCatching { phone.jobs.round() }.getOrDefault(5_000L)
+        val wait = runCatching { phone.round() }.getOrDefault(5_000L)
         screen?.showTasks()
 
         working = wait != null

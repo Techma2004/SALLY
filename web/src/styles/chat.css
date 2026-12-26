@@ -230,3 +230,5 @@
 .emojis [aria-pressed="true"], .emoji-groups [aria-pressed="true"] { background: var(--accent-soft); }
 .emoji-groups { display: flex; margin-top: 12px; overflow-x: auto; }
 .emoji-groups button { flex: 1 0 40px; font-size: 21px; }
+.using, .used { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+.used { margin: 10px 0 0; }

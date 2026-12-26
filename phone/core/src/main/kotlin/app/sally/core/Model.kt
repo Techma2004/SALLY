@@ -17,10 +17,21 @@ class ModelTrouble(message: String) : Exception(message)
  */
 class Model(private val address: String, private val name: String, private val key: String) {
 
-    class Turn(val role: String, val text: String)
+    /** [raw]: a message to send as it is, such as the model's own request for a tool. */
+    class Turn(val role: String, val text: String, val raw: JSONObject? = null)
+
+    /** A tool of a connected service. */
+    class Offer(val name: String, val about: String, val schema: JSONObject)
+
+    /** One request for a tool. [details] is null when they can't be read. */
+    class Use(val id: String, val name: String, val details: JSONObject?)
 
     /** [jobs]: what the model proposes to hand to Mika. [wants]: results it would need to read. [reaction]: an emoji for your message. */
-    class Reply(val text: String, val jobs: List<String>, val wants: List<Int>, val reaction: String?, val stopped: Boolean)
+    class Reply(
+        val text: String, val jobs: List<String>, val wants: List<Int>, val reaction: String?, val stopped: Boolean,
+        /** Everything it asked for, and the message to send back with the answers. */
+        val uses: List<Use> = emptyList(), val raw: JSONObject? = null,
+    )
 
     /** What the model may ask of Sally. Neither does anything by itself. */
     enum class Tool(val called: String, val field: String, val spec: String) {
@@ -46,6 +57,13 @@ class Model(private val address: String, private val name: String, private val k
             "parameters":{"type":"object","properties":{"emoji":{"type":"string","description":"One emoji."}},
             "required":["emoji"]}}}""",
         ),
+        FIND(
+            "look_for_tools", "need",
+            """{"type":"function","function":{"name":"look_for_tools",
+            "description":"Find tools of the user's connected services that you don't see yet. Say in a few words what you need.",
+            "parameters":{"type":"object","properties":{"need":{"type":"string","description":"For example: create a task in Todoist."}},
+            "required":["need"]}}}""",
+        ),
     }
 
     /** The models this key can use, or an empty list when the service doesn't say. */
@@ -57,40 +75,45 @@ class Model(private val address: String, private val name: String, private val k
         all?.objects()?.mapNotNull { it.text("id")?.removePrefix("models/") }?.sorted().orEmpty()
     }
 
-    fun talk(turns: List<Turn>, tools: Set<Tool>, stopped: () -> Boolean = { false }, onText: (String) -> Unit): Reply {
+    fun talk(
+        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false }, onText: (String) -> Unit,
+    ): Reply {
         val body = json(
             "model" to name, "stream" to true,
-            "messages" to list(turns.map { json("role" to it.role, "content" to it.text) }),
+            "messages" to list(turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }),
         )
-        if (tools.isNotEmpty()) body.put("tools", list(tools.map { JSONObject(it.spec) }))
+        val known = tools.map { JSONObject(it.spec) } + offers.map {
+            json("type" to "function", "function" to json("name" to it.name, "description" to it.about, "parameters" to it.schema))
+        }
+        if (known.isNotEmpty()) body.put("tools", list(known))
 
         return open("chat/completions", body) { line ->
             val wrongKey = line.responseCode == 400 && badKey(line)
-            if (line.responseCode == 400 && tools.isNotEmpty() && !wrongKey) {
+            if (line.responseCode == 400 && known.isNotEmpty() && !wrongKey && turns.none { it.raw != null }) {
                 // Some models can't use tools. They can still talk.
                 line.disconnect()
-                return@open talk(turns, emptySet(), stopped, onText)
+                return@open talk(turns, emptySet(), emptyList(), stopped, onText)
             }
             if (line.responseCode != 200) throw trouble(if (wrongKey) 401 else line.responseCode)
-            if (line.contentType.orEmpty().contains("json")) whole(line, tools, onText) else stream(line, tools, stopped, onText)
+            if (line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
         }
     }
 
     /** A service that ignores "stream" sends one plain answer. */
-    private fun whole(line: HttpURLConnection, tools: Set<Tool>, onText: (String) -> Unit): Reply {
+    private fun whole(line: HttpURLConnection, tools: Set<Tool>, offers: List<Offer>, onText: (String) -> Unit): Reply {
         val message = runCatching {
             JSONObject(line.inputStream.readBytes().decodeToString()).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
         }.getOrElse { throw ModelTrouble(ODD) }
         val text = withoutThoughts(message.text("content").orEmpty()).trim()
         if (text.isNotEmpty()) onText(text)
-        val calls = message.optJSONArray("tool_calls")?.objects().orEmpty().map { it.getJSONObject("function") }
-        return reply(text, tools, calls.map { it.text("name").orEmpty() to it.text("arguments").orEmpty() })
+        return reply(text, tools, offers, message.optJSONArray("tool_calls")?.objects().orEmpty(), message.text("reasoning_content"))
     }
 
-    private fun stream(line: HttpURLConnection, tools: Set<Tool>, stopped: () -> Boolean, onText: (String) -> Unit): Reply {
+    private fun stream(line: HttpURLConnection, tools: Set<Tool>, offers: List<Offer>, stopped: () -> Boolean, onText: (String) -> Unit): Reply {
         val said = StringBuilder()
         var shown = 0
-        val calls = sortedMapOf<Int, Pair<StringBuilder, StringBuilder>>()
+        val calls = sortedMapOf<Int, JSONObject>()
+        val thoughts = StringBuilder()
         var ended = false
 
         line.inputStream.bufferedReader().use { reader ->
@@ -110,16 +133,20 @@ class Model(private val address: String, private val name: String, private val k
                 val delta = choice.optJSONObject("delta") ?: continue
 
                 delta.text("content")?.let { said.append(it) }
+                delta.text("reasoning_content")?.let { thoughts.append(it) }
                 val visible = withoutThoughts(said.toString())
                 if (visible.length > shown) {
                     onText(visible.substring(shown))
                     shown = visible.length
                 }
                 delta.optJSONArray("tool_calls")?.objects()?.forEachIndexed { at, call ->
-                    val (called, arguments) = calls.getOrPut(call.optInt("index", at)) { StringBuilder() to StringBuilder() }
+                    val whole = calls.getOrPut(call.optInt("index", at)) { json("type" to "function", "function" to json("name" to "", "arguments" to "")) }
+                    // Gemini signs its requests here, and wants that back.
+                    for (field in listOf("id", "extra_content")) if (!call.isNull(field) && call.get(field) != "") whole.put(field, call.get(field))
                     val function = call.optJSONObject("function") ?: return@forEachIndexed
-                    function.text("name")?.let { if (called.isEmpty()) called.append(it) }
-                    function.text("arguments")?.let { arguments.append(it) }
+                    val sofar = whole.getJSONObject("function")
+                    function.text("name")?.let { if (sofar.getString("name").isEmpty()) sofar.put("name", it) }
+                    function.text("arguments")?.let { sofar.put("arguments", sofar.getString("arguments") + it) }
                 }
                 if (said.length > MAX_TEXT) break
             }
@@ -127,15 +154,25 @@ class Model(private val address: String, private val name: String, private val k
         val text = withoutThoughts(said.toString()).trim()
         // A job from half an answer may be half a job.
         if (!ended && text.isEmpty()) throw ModelTrouble("The connection to the model dropped. Try again.")
-        return reply(text, tools, if (ended) calls.values.map { it.first.toString() to it.second.toString() } else emptyList())
+        return reply(text, tools, offers, if (ended) calls.values.toList() else emptyList(), thoughts.toString().ifEmpty { null })
     }
 
     /** A call that wasn't offered counts for nothing, whatever the model was told to do. */
-    private fun reply(text: String, tools: Set<Tool>, calls: List<Pair<String, String>>): Reply {
-        fun of(tool: Tool) = calls.filter { tool in tools && it.first == tool.called }.mapNotNull { (_, arguments) ->
-            runCatching { JSONObject(arguments).text(tool.field) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-        }.distinct().take(3)
-        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, of(Tool.REACT).firstOrNull(::isEmoji), stopped = false)
+    private fun reply(text: String, tools: Set<Tool>, offers: List<Offer>, calls: List<JSONObject>, thoughts: String?): Reply {
+        val offered = tools.map { it.called } + offers.map { it.name }
+        val real = calls.filter { it.optJSONObject("function")?.text("name") in offered }.take(6)
+        val uses = real.mapIndexed { at, call ->
+            if (call.isNull("id")) call.put("id", "call_$at")
+            if (call.isNull("type")) call.put("type", "function")
+            val function = call.getJSONObject("function")
+            if (function.text("arguments").isNullOrBlank()) function.put("arguments", "{}")
+            Use(call.getString("id"), function.getString("name"), runCatching { JSONObject(function.getString("arguments")) }.getOrNull())
+        }
+        fun of(tool: Tool) = uses.filter { it.name == tool.called }
+            .mapNotNull { it.details?.text(tool.field)?.trim()?.takeIf(String::isNotEmpty) }.distinct().take(3)
+        val raw = if (real.isEmpty()) null else json("role" to "assistant", "content" to text.ifEmpty { null }, "tool_calls" to list(real))
+        thoughts?.let { raw?.put("reasoning_content", it) }
+        return Reply(text, of(Tool.JOB), of(Tool.RESULT).mapNotNull { it.toIntOrNull() }, of(Tool.REACT).firstOrNull(::isEmoji), stopped = false, uses, raw)
     }
 
     /** Some models write their thinking into the answer, between these marks. */
@@ -178,7 +215,7 @@ class Model(private val address: String, private val name: String, private val k
 
     /** Gemini answers 400 for a wrong key. Its text is only looked at, never shown. */
     private fun badKey(line: HttpURLConnection) = runCatching {
-        val words = line.errorStream.use { it.readNBytes(4_000) }.decodeToString().lowercase()
+        val words = line.errorStream.use { it.start(4_000) }.lowercase()
         "api key" in words || "api_key" in words
     }.getOrDefault(false)
 

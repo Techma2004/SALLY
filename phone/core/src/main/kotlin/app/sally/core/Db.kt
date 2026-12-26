@@ -28,4 +28,16 @@ fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObje
 fun json(vararg pairs: Pair<String, Any?>): JSONObject =
     JSONObject().also { for ((key, value) in pairs) it.put(key, value ?: JSONObject.NULL) }
 
+/** The start of a stream, at most [most] bytes. Older Androids have no call for this. */
+fun java.io.InputStream.start(most: Int): String {
+    val all = java.io.ByteArrayOutputStream()
+    val part = ByteArray(8_192)
+    while (all.size() < most) {
+        val got = read(part, 0, minOf(part.size, most - all.size()))
+        if (got < 0) break
+        all.write(part, 0, got)
+    }
+    return all.toByteArray().decodeToString()
+}
+
 fun list(items: Iterable<Any?>): JSONArray = JSONArray().also { for (item in items) it.put(item) }
