@@ -144,3 +144,6 @@
 .model-names li { padding: 0; }
 .model-names .row { width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; }
 .licence { margin-top: 8px; font-size: 13px; white-space: pre-line; }
+.guide { margin: 4px 0 18px; padding: 4px 16px; background: var(--sunken); border-radius: 14px; }
+.guide summary { padding: 12px 0; font-weight: 500; cursor: pointer; }
+.guide .secondary { margin: 8px 0 4px; }

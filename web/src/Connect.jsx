@@ -1,10 +1,45 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { api, post } from "./lib.js";
 import { PHONE } from "./phone.js";
-import { Sheet } from "./ui.jsx";
+import { Sheet, Shell } from "./ui.jsx";
 
 const NEW = { address: "", key: "" };
+const MIKA = "https://github.com/wangzan101/Mika";
+
+/** For someone who doesn't have Mika yet. phone/MIKA.md says the same in the repo. */
+function Guide() {
+  const { openLink } = useContext(Shell);
+
+  return (
+    <details className="guide">
+      <summary>No Mika on this phone yet? Set it up first</summary>
+      <ol className="how">
+        <li>
+          Open Mika&rsquo;s page on GitHub. If you like the project, tap <b>Star</b> there.
+          <button className="secondary" type="button" onClick={() => openLink(MIKA)}>
+            <ExternalLink size={16} aria-hidden="true" /> Mika on GitHub
+          </button>
+        </li>
+        <li>
+          Under <b>Releases</b>, download the newest file that ends in <b>.apk</b> and open it.
+          Android asks once if your browser may install apps. Mika needs Android 10 or newer.
+        </li>
+        <li>
+          Open Mika and give her a model: paste a key, or sign in with an account she offers. The
+          model&rsquo;s service may charge you. Mika herself is free.
+        </li>
+        <li>
+          Mika then offers <b>Set up phone control</b>. It lets her use your apps, and it needs
+          Android&rsquo;s Developer options. You can leave it for later: the web, files and chat
+          work without it.
+        </li>
+        <li>Allow her to read your notifications or files only when a job needs it.</li>
+        <li>Come back here and connect her with the steps below.</li>
+      </ol>
+    </details>
+  );
+}
 
 /** Connects Mika, tests the connection, and can take it away again. */
 export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
@@ -59,11 +94,12 @@ export function MikaSheet({ open, onClose, mika, onChange, ask, say }) {
     }
   };
   const openMika = () => {
-    if (!PHONE.openMika()) setWord({ text: "Mika isn't installed on this phone." });
+    if (!PHONE.openMika()) setWord({ text: "Mika isn't installed on this phone. The first line above says how to get it." });
   };
 
   return (
     <Sheet open={open} onClose={onClose} title={connected ? "Mika's connection" : "Connect Mika"}>
+      {!connected && <Guide />}
       <ol className="how">
         <li>
           In Mika&rsquo;s Settings, open <b>Use from other AIs</b>, then{" "}

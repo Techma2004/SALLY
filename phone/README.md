@@ -11,6 +11,7 @@ Mika finds stays on the phone unless you agree to send it to that model.
 | `android` | The app around it: the screen, Android's storage, notifications. |
 | `web` | Connects the screens in `../web/src` to the core. |
 | `test` | A pretend Mika, a pretend model, and scripts that tap through the app on an emulator. |
+| `MIKA.md` | How to get Mika and connect it. |
 | `release` | How a version is signed and put where phones find it. |
 
 GitHub builds and tests the app on every push to `feat/phone-app`. Those builds

@@ -112,13 +112,13 @@ see("Smileys")
 picture("m2-emojis")
 write(-1, "rocket")
 hide_keyboard()
-tap("rocket", last=True)
+tap("rocket")
 see("Take off your")
 give("What is on my notifications?")
 end = time.time() + 20
 while "The user reacted to this with" not in str(model.asked) and time.time() < end:
     time.sleep(0.3)
-assert "The user reacted to this with \U0001F680" in str(model.asked)
+assert "The user reacted to this with \U0001F680" in str(model.asked), model.asked[-1]
 see("Here's the job for Mika")
 see("Show all")
 time.sleep(1)
