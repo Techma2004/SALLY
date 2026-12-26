@@ -39,17 +39,28 @@ is saved and you have your two copies, run `rm sally-signing.pem`.
 
 Never send the key in a chat or a mail, and never add it to the repository.
 
-## Before the first version
+## The first version, from a browser
 
-Push the tag `phone-app` on the commit of that version. The release with all the
-app files belongs to it, and it stays where it is afterwards.
+GitHub's website makes a tag together with a release, so this needs no computer.
+Sign in with an account that can write to this repository.
+
+1. Open [the page people will download from](https://github.com/Techma2004/SALLY/releases/new?tag=phone-app&target=feat%2Fphone-app&title=Sally+for+Android&body=Sally+is+an+assistant+for+Android+10+and+newer.+She+chats+with+an+online+model+that+you+choose%2C+hands+jobs+to+%5BMika%5D%28https%3A%2F%2Fgithub.com%2Fwangzan101%2FMika%29+on+the+same+phone%2C+and+asks+you+before+risky+steps.+This+is+an+early+version.%0A%0ATo+install+her%2C+open+the+newest+%60sally-%E2%80%A6.apk%60+below+on+your+phone.+Android+first+asks+you+to+allow+installs+from+your+browser.+If+you+have+a+test+build%2C+save+a+backup+and+remove+it+first.%0A%0ALater+versions+arrive+in+the+app%2C+under+Settings%2C+App+updates.+%60update.json%60+is+the+list+it+reads+there.%0A%0ASally%27s+own+code+is+under+the+%5BSALLY+Private+Software+License%5D%28https%3A%2F%2Fgithub.com%2FTechma2004%2FSALLY%2Fblob%2Fmain%2FLICENSE.md%29.+The+licences+of+the+open+source+parts+are+in+the+app%2C+under+Settings%2C+About+Sally.&prerelease=1). Everything is filled in. Press
+   **Publish release**.
+2. Open [the page that starts the build](https://github.com/Techma2004/SALLY/releases/new?tag=phone-v0.4.0&target=feat%2Fphone-app&title=Sally+0.4.0+is+being+prepared&body=This+page+disappears+when+the+new+version+is+ready.+Please+use+%22Sally+for+Android%22+instead.&prerelease=1) and press **Publish release** there
+   too. It removes itself when the build is done.
+3. Open **Actions**, "Phone release". After the build, the owner presses
+   **Review deployments**, ticks `phone-release`, and presses **Approve and deploy**.
+
+If the tag isn't there yet, GitHub may show **Create new tag** beside it. Leave
+the target on `feat/phone-app`.
 
 ## For each version
 
 1. Raise the number in `phone/version.txt`, and write what's new in
    `phone/whats-new.txt`, one line each.
 2. Push, and wait until the "Phone app" tests pass.
-3. Push a tag with that number, such as `phone-v0.4.0`.
+3. Push a tag with that number, such as `phone-v0.5.0`, or make it in a browser
+   with a new release that has that tag.
 4. The owner approves it under **Actions**, "Phone release".
 
 Saved data has steps of its own. When a version changes how something is

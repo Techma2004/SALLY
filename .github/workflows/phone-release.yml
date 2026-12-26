@@ -82,7 +82,11 @@ jobs:
       - name: Put it where the app looks
         run: |
           apk="sally-$(cat phone/version.txt).apk"
-          if gh release view phone-app > /dev/null 2>&1; then
+          if ! files=$(gh release view phone-app --json assets --jq '.assets[].name' 2> /dev/null); then
+            # The tag "phone-app" is made by hand once: this job may not make a tag on new workflow files.
+            gh release create phone-app --verify-tag --prerelease --title "Sally for Android" \
+              --notes-file phone/release/release-notes.md
+          elif grep -qx update.json <<< "$files"; then
             mkdir last && gh release download phone-app --dir last --pattern update.json
             gh release download phone-app --dir last --pattern "$(jq -r .file last/update.json)"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs last/sally-*.apk \
@@ -90,11 +94,13 @@ jobs:
               || { echo "::error::The last version was signed with another key, so phones would refuse this one."; exit 1; }
             test "$(jq .code update.json)" -gt "$(jq .code last/update.json)" \
               || { echo "::error::Raise phone/version.txt first."; exit 1; }
-          else
-            # The tag "phone-app" is pushed by hand once: this job may not make a tag on new workflow files.
-            gh release create phone-app --verify-tag --prerelease --title "Sally for Android" \
-              --notes-file phone/release/release-notes.md
           fi
           # The list goes last, so it never names a file that isn't there yet.
-          gh release upload phone-app "$apk"
+          gh release upload phone-app "$apk" --clobber
           gh release upload phone-app update.json --clobber
+      - name: Remove the empty release that started this, if there is one
+        run: |
+          # GitHub's website can only make a tag together with a release. The tag stays.
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length' 2> /dev/null)" = 0 ]; then
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
