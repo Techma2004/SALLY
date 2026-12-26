@@ -33,3 +33,7 @@ memory/MEMORY.md
 memory/USER.md
 memory/episodes/
 memory/history*.json
+
+# the shared brain is personal
+/brain/
+memory/brain-keys.*

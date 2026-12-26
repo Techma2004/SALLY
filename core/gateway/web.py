@@ -15,7 +15,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
+from core.brain import Brain, BrainError, BrainKeys
+from core.brain.door import BrainDoor
 from core.config import PROJECT_ROOT, settings
 from core.gateway.gateway import Gateway
 from core.gateway.security import enforce_rate_limit, require_local_or_api_key
@@ -46,6 +49,14 @@ task_manager = TaskManager(
 )
 
 
+# The index sits beside the memory database and can be deleted at any time.
+brain = Brain(
+    PROJECT_ROOT / settings.brain.folder,
+    gateway.coordinator.memory.store.db_path.with_name("brain-index.db"),
+)
+brain_door = BrainDoor(brain, BrainKeys(PROJECT_ROOT / settings.brain.keys_path))
+
+
 def _preload_model() -> None:
     try:
         from core.llm import get_llm
@@ -65,7 +76,8 @@ async def lifespan(_app: FastAPI):
     # Pick up tasks that were unfinished when SALLY last closed.
     await run_in_threadpool(task_manager.recover)
 
-    yield
+    async with brain_door.open():
+        yield
 
 
 app = FastAPI(
@@ -113,6 +125,16 @@ class TaskRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=MAX_GOAL_CHARS)
     user_id: str = "web"
     worker: str = "practice"
+
+
+class NoteRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=20_000)
+    private: bool = False
+
+
+class NoteChoice(BaseModel):
+    id: str = Field(min_length=1, max_length=500)
 
 
 class SettingsUpdate(BaseModel):
@@ -570,6 +592,86 @@ def stop_task(
     task_manager.stop(task_id)
 
     return _task_dict(task_manager.store.get(task_id, owner))
+
+
+def _note_dict(note, *, full: bool = False) -> dict[str, object]:
+    return {
+        "id": note.id,
+        "title": note.title,
+        "text": note.text if full else note.text[:240],
+        "author": note.author,
+        "created": note.created,
+        "source": note.source,
+        "private": note.private,
+        "checked": note.checked,
+    }
+
+
+@app.get("/brain", dependencies=_PROTECTED)
+def brain_overview(q: str = Query(default="", max_length=300)) -> dict[str, object]:
+    # This is the person's own screen, so their private notes are included.
+    notes = brain.search(q, private=True) if q.strip() else brain.recent()
+
+    return {
+        "folder": str(brain.folder),
+        "agents": brain_door.keys.names(),
+        "notes": [_note_dict(note) for note in notes],
+        "inbox": [_note_dict(note, full=True) for note in brain.inbox()],
+    }
+
+
+@app.get("/brain/note", dependencies=_PROTECTED)
+def brain_note(
+    id: str = Query(default="", max_length=500),
+    link: str = Query(default="", max_length=200),
+) -> dict[str, object]:
+    try:
+        note = brain.find_link(link) if link else brain.get(id)
+    except BrainError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if note is None:
+        raise HTTPException(status_code=404, detail=f"No note is called “{link}” yet.")
+
+    return _note_dict(note, full=True)
+
+
+@app.post("/brain/notes", dependencies=_PROTECTED)
+def write_note(payload: NoteRequest) -> dict[str, object]:
+    try:
+        note = brain.add(
+            payload.title,
+            payload.text,
+            author="you",
+            checked=True,
+            private=payload.private,
+        )
+    except BrainError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return _note_dict(note, full=True)
+
+
+@app.post("/brain/accept", dependencies=_PROTECTED)
+def accept_note(payload: NoteChoice) -> dict[str, object]:
+    try:
+        return _note_dict(brain.accept(payload.id), full=True)
+    except BrainError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/brain/refuse", dependencies=_PROTECTED)
+def refuse_note(payload: NoteChoice) -> dict[str, str]:
+    try:
+        brain.refuse(payload.id)
+    except BrainError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {"status": "refused"}
+
+
+# Before the web app's catch-all page route, which would hide it.
+app.router.routes.append(Route("/mcp", endpoint=brain_door))
 
 
 @app.get("/help", dependencies=_PROTECTED)

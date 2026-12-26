@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { BrainPage } from "./Brain.jsx";
 import { TaskCard, TasksPage, activeCount, useTasks } from "./Tasks.jsx";
 import "./App.css";
 
@@ -886,6 +887,7 @@ function App() {
   const tabs = [
     ["chat", "Chat"],
     ["tasks", "Tasks"],
+    ["brain", "Brain"],
     ["memory", "Memory"],
     ["tools", "Tools"],
     ["system", "System"],
@@ -896,6 +898,7 @@ function App() {
   const commands = [
     { name: "help", hint: "What SALLY can do and how to ask", run: () => setView("help") },
     { name: "task", hint: "Start work in the background, one job per line", run: writeTask },
+    { name: "brain", hint: "Open the notes your agents share", run: () => setView("brain") },
     { name: "new", hint: "Start a new conversation", run: newConversation },
     { name: "history", hint: "Open conversation history", run: () => setSidebarOpen(true) },
     { name: "memory", hint: "See and manage what SALLY remembers", run: () => setView("memory") },
@@ -1064,6 +1067,8 @@ function App() {
           </button>
         </div>
       )}
+
+      {view === "brain" && <BrainPage api={api} onError={setError} />}
 
       {view === "tasks" && (
         <TasksPage tasks={tasks} onStop={stopTask} onNew={writeTask} />

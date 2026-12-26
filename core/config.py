@@ -78,6 +78,12 @@ class MemorySettings:
 
 
 @dataclass(frozen=True)
+class BrainSettings:
+    folder: str
+    keys_path: str
+
+
+@dataclass(frozen=True)
 class ServerSettings:
     host: str
     port: int
@@ -105,6 +111,7 @@ class Settings:
     llm: LLMSettings
     agent: AgentSettings
     memory: MemorySettings
+    brain: BrainSettings
     server: ServerSettings
     integrations: IntegrationSettings
 
@@ -146,6 +153,10 @@ def get_settings() -> Settings:
             enabled=_bool("MEMORY_ENABLED", True),
             db_path=_env("MEMORY_DB_PATH", "memory/memory.db"),
             search_limit=_int("MEMORY_SEARCH_LIMIT", 5),
+        ),
+        brain=BrainSettings(
+            folder=_env("BRAIN_PATH", "brain"),
+            keys_path=_env("BRAIN_KEYS_PATH", "memory/brain-keys.json"),
         ),
         server=ServerSettings(
             host=_env("HOST", "127.0.0.1"),

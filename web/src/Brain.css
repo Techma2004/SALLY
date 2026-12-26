@@ -1,0 +1,49 @@
+/* The Brain screen. Colours and type come from App.css. */
+
+.note-group { margin-top: 24px; }
+.note-group h2 { margin: 0 0 10px; color: var(--muted); font: 600 13.5px var(--sans); }
+
+.note-card {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.note-card.open:hover { border-color: var(--accent); }
+.note-card strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+
+.note-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.note-facts span { min-width: 0; overflow-wrap: anywhere; }
+
+.note-start {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.note-text { margin-top: 10px; font: 400 17px/1.65 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-link { padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+.note-actions { display: flex; gap: 8px; margin-top: 14px; }
+.back { margin-bottom: 14px; }
+
+.note-form { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.note-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.note-form label.check { flex-direction: row; align-items: center; gap: 10px; }
+.note-form input:not([type="checkbox"]), .note-form textarea {
+  padding: 10px 12px;
+  font-size: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  resize: vertical;
+}
+.note-form input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }

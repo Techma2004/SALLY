@@ -309,6 +309,23 @@ In the chat, write `/task` and then one job per line. SALLY answers at once, and
 
 For now only a practice worker exists. It counts to ten and does nothing else. Tasks are saved in the SQLite database, so an unfinished practice task continues after a restart. `AGENT_MAX_SUBAGENTS` sets how many run at the same time.
 
+### Shared Brain
+
+The brain is a folder of Markdown notes that you, SALLY and other agents share. It is `brain/` in the project by default (`BRAIN_PATH`), it stays out of Git, and you can open the same folder as a vault in Obsidian.
+
+- `brain/notes/` and any folder you add hold checked notes.
+- `brain/inbox/` holds what agents saved. Accept or refuse each one on the **Brain** page.
+- Refused notes move to the hidden `brain/.trash/` folder.
+- `private: true` at the top of a note keeps it out of every agent's search.
+
+Agents connect through MCP and get two tools, `search_brain` and `save_note`. Give each agent its own key while SALLY is running or stopped:
+
+```bash
+uv run python main.py brain-key hermes
+```
+
+The command prints the address and the header the agent needs. Running it again replaces that agent's key. The brain only answers programs on this computer.
+
 ### HTTP API
 
 FastAPI also exposes the underlying API. Useful endpoints include:
@@ -322,6 +339,12 @@ POST /tasks
 GET  /tasks
 GET  /tasks/stream
 POST /tasks/{task_id}/stop
+GET  /brain
+GET  /brain/note
+POST /brain/notes
+POST /brain/accept
+POST /brain/refuse
+POST /mcp            (agents, with a key)
 GET  /memory
 GET  /memory/recent
 GET  /health
