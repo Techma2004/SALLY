@@ -6,7 +6,9 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import psutil
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
@@ -19,6 +21,7 @@ from starlette.routing import Route
 
 from core.brain import Brain, BrainError, BrainKeys
 from core.brain.door import BrainDoor
+from core.chats import MAIN, ChannelStore
 from core.config import PROJECT_ROOT, settings
 from core.gateway.gateway import Gateway
 from core.gateway.security import enforce_rate_limit, require_local_or_api_key
@@ -106,6 +109,12 @@ class ChatRequest(BaseModel):
     user_id: str = "web"
     source: str = "web"
     conversation_id: str | None = None
+    # Where a new chat goes. An existing chat stays in its own channel.
+    channel: str = MAIN
+    # The message this one answers, in the same chat.
+    reply_to: int | None = None
+    # "Try again": the last answer in the chat, to be replaced by a new one.
+    retry_of: int | None = None
 
 
 class ChatResponse(BaseModel):
@@ -125,6 +134,30 @@ class TaskRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=MAX_GOAL_CHARS)
     user_id: str = "web"
     worker: str = "practice"
+    channel: str = MAIN
+
+
+class ChannelRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    user_id: str = "web"
+
+
+class DraftRequest(BaseModel):
+    text: str = Field(max_length=20_000)
+    reply_to: int | None = None
+    user_id: str = "web"
+
+
+class ConversationUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=500)
+    pinned: bool | None = None
+    channel: str | None = None
+    user_id: str = "web"
+
+
+class ReactionRequest(BaseModel):
+    reaction: Literal["❤️", "👍", "👎", "😂", "‼️", "❓"] | None = None
+    user_id: str = "web"
 
 
 class NoteRequest(BaseModel):
@@ -160,8 +193,26 @@ def _title(message: str) -> str:
     return clean[:80] + ("…" if len(clean) > 80 else "")
 
 
-def _conversation_dict(conversation) -> dict[str, object]:
+@lru_cache(maxsize=4)
+def _channel_store(db_path: str) -> ChannelStore:
+    return ChannelStore(db_path)
+
+
+def _channels() -> ChannelStore:
+    return _channel_store(str(gateway.coordinator.memory.store.db_path))
+
+
+def _check_channel(channel_id: str, user_id: str) -> str:
+    if not _channels().has(channel_id, user_id):
+        raise HTTPException(status_code=404, detail="Channel not found.")
+    return channel_id
+
+
+def _conversation_dict(conversation, place=(MAIN, False)) -> dict[str, object]:
+    channel, pinned = place
     return {
+        "channel": channel,
+        "pinned": pinned,
         "id": conversation.id,
         "title": conversation.title,
         "created_at": conversation.created_at.isoformat(),
@@ -169,8 +220,11 @@ def _conversation_dict(conversation) -> dict[str, object]:
     }
 
 
-def _message_dict(message) -> dict[str, object]:
+def _message_dict(message, marks=(None, None)) -> dict[str, object]:
+    reply_to, reaction = marks
     return {
+        "reply_to": reply_to,
+        "reaction": reaction,
         "id": message.id,
         "role": message.role,
         "content": message.content,
@@ -178,10 +232,13 @@ def _message_dict(message) -> dict[str, object]:
     }
 
 
-def _task_dict(task: Task) -> dict[str, object]:
+def _task_dict(task: Task, channel: str = MAIN) -> dict[str, object]:
     worker = task_manager.workers.get(task.worker)
 
     return {
+        "channel": channel,
+        # How many steps there will be, when the worker knows.
+        "total": getattr(worker, "steps", None),
         "id": task.id,
         "goal": task.goal,
         "worker": task.worker,
@@ -201,7 +258,19 @@ def _task_dict(task: Task) -> dict[str, object]:
 
 
 def _task_list(user_id: str) -> list[dict[str, object]]:
-    return [_task_dict(task) for task in task_manager.store.list(user_id)]
+    """A job is in its chat's channel, or in the one it was started from."""
+    chats = _channels().places(user_id)
+    alone = _channels().task_places()
+
+    return [
+        _task_dict(
+            task,
+            chats[task.conversation_id][0]
+            if task.conversation_id in chats
+            else alone.get(task.id, MAIN),
+        )
+        for task in task_manager.store.list(user_id)
+    ]
 
 
 def _start_from_chat(
@@ -242,9 +311,13 @@ def _sse(payload: dict[str, object]) -> str:
 def _open_conversation(request: ChatRequest, user_id: str):
     """
     Find or create the conversation, load its recent history, and store the
-    new user message. Returns (conversation, history).
+    new user message. Returns (conversation, history, user message id).
+
+    "Try again" stores nothing yet: the question is already there, and the old
+    answer stays until a new one is saved.
     """
     memory = gateway.coordinator.memory
+    channels = _channels()
 
     conversation = None
     if request.conversation_id:
@@ -255,32 +328,66 @@ def _open_conversation(request: ChatRequest, user_id: str):
         if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation not found.")
 
+    earlier = memory.conversation_messages(conversation.id) if conversation else []
+
+    if request.retry_of is not None:
+        roles = [item.role for item in earlier[-2:]]
+        if roles != ["user", "assistant"] or earlier[-1].id != request.retry_of:
+            raise HTTPException(
+                status_code=409, detail="Only the newest answer can be tried again."
+            )
+        question = earlier[-2]
+        return conversation, _history(earlier[:-2]), question.id
+
+    quoted = None
+    if request.reply_to is not None:
+        quoted = next((item for item in earlier if item.id == request.reply_to), None)
+        if quoted is None:
+            raise HTTPException(status_code=404, detail="That message isn't in this chat.")
+
     if conversation is None:
+        channel = _check_channel(request.channel, user_id)
         conversation = memory.create_conversation(
             user_id,
             title=_title(request.message),
         )
+        if channel != MAIN:
+            channels.place(conversation.id, channel_id=channel)
 
-    history = [
-        {"role": item.role, "content": item.content}
-        for item in memory.conversation_messages(conversation.id, limit=8)
-    ]
-
-    memory.add_conversation_message(
+    message = memory.add_conversation_message(
         conversation.id,
         role="user",
         content=request.message,
     )
 
-    return conversation, history
+    if quoted:
+        channels.mark_reply(message.id, quoted.id)
+
+    return conversation, _history(earlier, quoted), message.id
+
+
+def _history(messages, quoted=None) -> list[dict[str, str]]:
+    """The last few messages. One you reply to comes last, so it's what "it" means."""
+    recent = messages[-8:]
+    if quoted and (not recent or recent[-1].id != quoted.id):
+        recent = [*recent[-7:], quoted]
+    return [{"role": item.role, "content": item.content} for item in recent]
+
+
+def _save_answer(request: ChatRequest, conversation_id: str, answer: str) -> int:
+    message = gateway.coordinator.memory.add_conversation_message(
+        conversation_id, role="assistant", content=answer
+    )
+    if request.retry_of is not None:
+        _channels().delete_message(request.retry_of, conversation_id)
+    return message.id
 
 
 @app.post("/chat", response_model=ChatResponse, dependencies=_PROTECTED)
 def chat(request: ChatRequest) -> ChatResponse:
     user_id = _user_id(request.user_id)
-    memory = gateway.coordinator.memory
 
-    conversation, history = _open_conversation(request, user_id)
+    conversation, history, _ = _open_conversation(request, user_id)
 
     started = time.perf_counter()
 
@@ -320,11 +427,7 @@ def chat(request: ChatRequest) -> ChatResponse:
         ) from exc
 
     if result.answer:
-        memory.add_conversation_message(
-            conversation.id,
-            role="assistant",
-            content=result.answer,
-        )
+        _save_answer(request, conversation.id, result.answer)
 
     return ChatResponse(
         answer=result.answer,
@@ -350,9 +453,8 @@ async def chat_stream(
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
     user_id = _user_id(payload.user_id)
-    memory = gateway.coordinator.memory
 
-    conversation, history = await run_in_threadpool(
+    conversation, history, question_id = await run_in_threadpool(
         _open_conversation,
         payload,
         user_id,
@@ -367,9 +469,16 @@ async def chat_stream(
         else gateway.coordinator.describe_route(payload.message)
     )
 
+    start = {
+        "type": "start",
+        "conversation_id": conversation.id,
+        "user_message_id": question_id,
+        "route": route,
+    }
+
     async def task_events():
         """Answer at once; the work carries on after this response ends."""
-        yield _sse({"type": "start", "conversation_id": conversation.id, "route": route})
+        yield _sse(start)
 
         try:
             answer, message_id = await run_in_threadpool(
@@ -396,13 +505,7 @@ async def chat_stream(
         )
 
     async def events():
-        yield _sse(
-            {
-                "type": "start",
-                "conversation_id": conversation.id,
-                "route": route,
-            }
-        )
+        yield _sse(start)
 
         iterator = gateway.stream(
             payload.message,
@@ -428,13 +531,11 @@ async def chat_stream(
                     continue
 
                 response = event["response"]
+                message_id = None
 
                 if response.answer:
-                    await run_in_threadpool(
-                        memory.add_conversation_message,
-                        conversation.id,
-                        role="assistant",
-                        content=response.answer,
+                    message_id = await run_in_threadpool(
+                        _save_answer, payload, conversation.id, response.answer
                     )
 
                 yield _sse(
@@ -445,6 +546,7 @@ async def chat_stream(
                         "task_id": response.task_id,
                         "agent_name": response.agent_name,
                         "conversation_id": conversation.id,
+                        "message_id": message_id,
                         "elapsed_ms": round(
                             (time.perf_counter() - started) * 1000,
                             2,
@@ -490,16 +592,124 @@ def list_conversations(
     user_id: str = "web",
     limit: int = 20,
 ) -> dict[str, object]:
-    conversations = gateway.coordinator.memory.recent_conversations(
-        _user_id(user_id),
+    owner = _user_id(user_id)
+    memory = gateway.coordinator.memory
+    places = _channels().places(owner)
+    conversations = memory.recent_conversations(
+        owner,
         limit=max(1, min(limit, 100)),
     )
+
+    # A pinned chat stays in the list however old it is.
+    listed = {conversation.id for conversation in conversations}
+    for conversation_id, (_, pinned) in places.items():
+        if pinned and conversation_id not in listed:
+            conversations.append(memory.get_conversation(conversation_id, owner))
+
     return {
         "conversations": [
-            _conversation_dict(conversation)
+            _conversation_dict(conversation, places.get(conversation.id, (MAIN, False)))
             for conversation in conversations
         ]
     }
+
+
+@app.patch("/conversations/{conversation_id}", dependencies=_PROTECTED)
+def update_conversation(
+    conversation_id: str, payload: ConversationUpdate
+) -> dict[str, object]:
+    """Rename a chat, pin it, or move it to another channel."""
+    owner = _user_id(payload.user_id)
+    memory = gateway.coordinator.memory
+    channels = _channels()
+
+    if memory.get_conversation(conversation_id, owner) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    if payload.title is not None:
+        try:
+            channels.rename_chat(conversation_id, payload.title, owner)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if payload.channel is not None or payload.pinned is not None:
+        if payload.channel is not None:
+            _check_channel(payload.channel, owner)
+        channels.place(
+            conversation_id, channel_id=payload.channel, pinned=payload.pinned
+        )
+        task_manager.touch()
+
+    return _conversation_dict(
+        memory.get_conversation(conversation_id, owner),
+        channels.places(owner).get(conversation_id, (MAIN, False)),
+    )
+
+
+@app.patch("/messages/{message_id}", dependencies=_PROTECTED)
+def react_to_message(message_id: int, payload: ReactionRequest) -> dict[str, object]:
+    if not _channels().react(message_id, payload.reaction, _user_id(payload.user_id)):
+        raise HTTPException(status_code=404, detail="Message not found.")
+    return {"id": message_id, "reaction": payload.reaction}
+
+
+def _channel_dict(channel) -> dict[str, object]:
+    return {
+        "id": channel.id,
+        "name": channel.name,
+        "draft": channel.draft
+        and {"text": channel.draft.text, "reply_to": channel.draft.reply_to},
+    }
+
+
+@app.get("/channels", dependencies=_PROTECTED)
+def list_channels(user_id: str = "web") -> dict[str, object]:
+    return {
+        "channels": [
+            _channel_dict(channel) for channel in _channels().list(_user_id(user_id))
+        ]
+    }
+
+
+@app.post("/channels", dependencies=_PROTECTED)
+def create_channel(payload: ChannelRequest) -> dict[str, object]:
+    try:
+        channel = _channels().create(payload.name, _user_id(payload.user_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _channel_dict(channel)
+
+
+@app.patch("/channels/{channel_id}", dependencies=_PROTECTED)
+def rename_channel(channel_id: str, payload: ChannelRequest) -> dict[str, object]:
+    try:
+        found = _channels().rename(channel_id, payload.name, _user_id(payload.user_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail="Channel not found.")
+    return {"id": channel_id}
+
+
+@app.delete("/channels/{channel_id}", dependencies=_PROTECTED)
+def delete_channel(channel_id: str, user_id: str = "web") -> dict[str, object]:
+    """The channel goes. Its chats and jobs move to the main channel."""
+    if not _channels().delete(channel_id, _user_id(user_id)):
+        raise HTTPException(status_code=404, detail="Channel not found.")
+    task_manager.touch()
+    return {"id": channel_id}
+
+
+# Not counted in the request limit: it's one small write each time you pause,
+# and typing must never use up the requests that sending needs.
+@app.put(
+    "/channels/{channel_id}/draft", dependencies=[Depends(require_local_or_api_key)]
+)
+def save_draft(channel_id: str, payload: DraftRequest) -> dict[str, object]:
+    owner = _user_id(payload.user_id)
+    _check_channel(channel_id, owner)
+    _channels().save_draft(channel_id, owner, payload.text, payload.reply_to)
+    return {"id": channel_id}
 
 
 @app.get("/conversations/{conversation_id}", dependencies=_PROTECTED)
@@ -515,21 +725,28 @@ def get_conversation(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
+    messages = memory.conversation_messages(conversation.id)
+    marks = _channels().marks(message.id for message in messages)
+    place = _channels().places(_user_id(user_id)).get(conversation.id, (MAIN, False))
+
     return {
-        "conversation": _conversation_dict(conversation),
+        "conversation": _conversation_dict(conversation, place),
         "messages": [
-            _message_dict(message)
-            for message in memory.conversation_messages(conversation.id)
+            _message_dict(message, marks.get(message.id, (None, None)))
+            for message in messages
         ],
     }
 
 
 @app.post("/tasks", dependencies=_PROTECTED)
 def create_task(payload: TaskRequest) -> dict[str, object]:
+    owner = _user_id(payload.user_id)
+    channel = _check_channel(payload.channel, owner)
+
     try:
         task = task_manager.start(
             payload.goal,
-            user_id=_user_id(payload.user_id),
+            user_id=owner,
             worker=payload.worker,
         )
     except TaskLimitError as exc:
@@ -537,7 +754,9 @@ def create_task(payload: TaskRequest) -> dict[str, object]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return _task_dict(task)
+    _channels().place_task(task.id, channel)
+    task_manager.touch()
+    return _task_dict(task, channel)
 
 
 @app.get("/tasks", dependencies=_PROTECTED)

@@ -37,3 +37,11 @@ def narration_on(monkeypatch):
         "core.config.settings",
         replace(config.settings, agent=replace(config.settings.agent, narrate_tools=True)),
     )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_request_limit():
+    """Each test starts with its own minute, however many ran before it."""
+    from core.gateway.security import rate_limiter
+
+    rate_limiter._hits.clear()

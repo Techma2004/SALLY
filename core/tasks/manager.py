@@ -36,6 +36,10 @@ class TaskManager:
         with self._lock:
             self.version += 1
 
+    def touch(self) -> None:
+        """Something shown beside the tasks changed, such as their channel."""
+        self._changed()
+
     def start(
         self,
         goal: str,
