@@ -12,7 +12,7 @@ function Guide() {
   const { openLink } = useContext(Shell);
 
   return (
-    <details className="guide">
+    <details className="fold guide">
       <summary>No Mika on this phone yet? Set it up first</summary>
       <ol className="how">
         <li>

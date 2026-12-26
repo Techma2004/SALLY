@@ -43,7 +43,10 @@ const talk = (body, signal) =>
     waiting.set(id, ({ status, text }) => {
       over();
       if (stream && status === 200) stream.close();
-      else if (stream) stream.error(new Error(JSON.parse(text).detail));
+      else if (stream) {
+        const { detail, others } = JSON.parse(text);
+        stream.error(Object.assign(new Error(detail), { others }));
+      }
       else done(new Response(text, { status }));
     });
     signal?.addEventListener("abort", () => {
@@ -88,6 +91,8 @@ window.EventSource = class {
   }
 };
 
+phone.buzz ||= () => {};
+navigator.vibrate = () => phone.buzz();
 navigator.share = async ({ text }) => phone.share(text);
 Object.defineProperty(navigator, "clipboard", {
   value: { writeText: async (text) => phone.copy(text) },

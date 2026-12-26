@@ -125,6 +125,10 @@
 }
 .notice.bad { color: var(--danger); background: var(--danger-soft); }
 .notice.bad .icon { color: inherit; }
+.notice:has(.offer) { flex-wrap: wrap; }
+.notice > span { flex: 1; min-width: 0; }
+.offer { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; padding: 0 8px 6px 0; }
+.offer .secondary { color: var(--text); }
 .sheet .notice { margin: 4px 0 12px; }
 
 @media (hover: hover) {

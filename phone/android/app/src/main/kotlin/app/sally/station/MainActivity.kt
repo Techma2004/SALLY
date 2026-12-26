@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -272,8 +273,12 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun open(address: String) {
             val url = Uri.parse(address)
-            if (url.scheme != "https" && url.scheme != "http") return
-            runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) } }
+            val action = when (url.scheme) {
+                "https", "http" -> Intent.ACTION_VIEW
+                "mailto" -> Intent.ACTION_SENDTO
+                else -> return
+            }
+            runOnUiThread { runCatching { startActivity(Intent(action, url)) } }
         }
 
         /** "save", "open" or "skill": you choose the file, in Android's own file screen. */
@@ -297,6 +302,10 @@ class MainActivity : Activity() {
             val clip = ClipData(ClipDescription("Sally", arrayOf("text/plain")), ClipData.Item(text))
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         }
+
+        /** A light touch back, as strong as Android's own settings allow. */
+        @JavascriptInterface
+        fun buzz() = runOnUiThread { web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
         @JavascriptInterface
         fun openMika(): Boolean {

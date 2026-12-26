@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Menu as MenuIcon, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, Check, ChevronDown, Menu as MenuIcon, Search, X } from "lucide-react";
+import { TOUCH } from "./lib.js";
 import { useDrag } from "./motion.js";
 
 // Sally's own emblem, redrawn from logo.png so it stays sharp at any size.
@@ -62,11 +64,11 @@ export function Sheet({ open, onClose, title, kind = "", head, done, children })
         <header className="sheet-head" ref={headRef}>
           {head || <h2>{title}</h2>}
           {done ? (
-            <button className="done" onClick={onClose}>
+            <button type="button" className="done" onClick={onClose}>
               {done}
             </button>
           ) : (
-            <button className="icon" onClick={onClose} aria-label="Close">
+            <button type="button" className="icon" onClick={onClose} aria-label="Close">
               <X size={20} />
             </button>
           )}
@@ -114,7 +116,7 @@ export function Menu({ at, onClose, title, items }) {
     >
       <ul className="menu-list">
         {current.title && <li className="menu-title">{current.title}</li>}
-        {current.items.filter(Boolean).map(({ label, Icon, run, danger, on }) => (
+        {current.items.filter(Boolean).map(({ label, hint, Icon, run, danger, on }) => (
           <li key={label}>
             <button
               className={danger ? "danger" : ""}
@@ -125,7 +127,10 @@ export function Menu({ at, onClose, title, items }) {
               }}
             >
               {Icon && <Icon size={19} aria-hidden="true" />}
-              <span>{label}</span>
+              <span>
+                {label}
+                {hint && <small>{hint}</small>}
+              </span>
               {on && <Check size={18} aria-hidden="true" />}
             </button>
           </li>
@@ -319,5 +324,141 @@ export function Switch({ label, about, on, onChange }) {
       </span>
       <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked)} />
     </label>
+  );
+}
+
+/** A tile with the first letter of a name, in its own part of the logo's range. */
+export function Tile({ name }) {
+  const hue = 188 + ([...name].reduce((sum, letter) => sum + letter.codePointAt(0), 0) * 37) % 92;
+  return (
+    <i className="tile" style={{ "--h": hue }} aria-hidden="true">
+      {(name.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase()}
+    </i>
+  );
+}
+
+const MANY = 8;
+
+/**
+ * Choosing one thing from a list, in a sheet of its own. An option is
+ * {value, label, hint, always}, and one with `always` stays in every search.
+ * `free` takes what you typed as well, and `foot` goes under the list.
+ */
+export function Pick({ label, bare, id, value, options, onChange, placeholder = "Choose one", tiles, free, foot, disabled }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const listRef = useRef(null);
+  const chosen = options.find((option) => option.value === value);
+  const shown = chosen?.label || value;
+
+  const typed = query.trim();
+  const words = typed.toLowerCase();
+  const found = options.filter(
+    (option) => !words || option.always || `${option.label} ${option.hint || ""}`.toLowerCase().includes(words)
+  );
+  const own = free && typed && !options.some((option) => option.value === typed);
+
+  useEffect(() => {
+    if (open) listRef.current?.querySelector('[aria-checked="true"]')?.scrollIntoView?.({ block: "center" });
+  }, [open]);
+
+  const take = (next) => {
+    setOpen(false);
+    onChange(next);
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Enter" && event.target.matches("input")) {
+      event.preventDefault();
+      if (own && !found.length) take(typed);
+      else if (typed && found.length) take(found[0].value);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const all = [...listRef.current.querySelectorAll("button")];
+    const at = all.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
+    if (!all[at]) return;
+    event.preventDefault();
+    all[at].focus();
+  };
+
+  const field = (
+    <button
+      type="button"
+      id={id}
+      className="pick"
+      onClick={() => {
+        setQuery("");
+        setOpen(true);
+      }}
+      disabled={disabled}
+      aria-haspopup="dialog"
+      aria-label={`${label}: ${shown || placeholder}`}
+    >
+      {tiles && chosen && <Tile name={chosen.label} />}
+      <span className={shown ? "" : "muted"}>{shown || placeholder}</span>
+      <ChevronDown size={18} aria-hidden="true" />
+    </button>
+  );
+
+  return (
+    <>
+      {bare ? field : (
+        <div className="field">
+          <span aria-hidden="true">{label}</span>
+          {field}
+        </div>
+      )}
+      {createPortal(
+        <Sheet open={open} onClose={() => setOpen(false)} title={label} kind={options.length > MANY || free ? "pick-sheet tall" : "pick-sheet"}>
+          <div onKeyDown={onKeyDown}>
+            {(options.length > MANY || free) && (
+              <label className="search">
+                <Search size={18} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={free ? "Search, or type its exact name" : "Search"}
+                  aria-label={`Search: ${label}`}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-first={TOUCH ? undefined : ""}
+                />
+              </label>
+            )}
+            <div className="lines options-list" role="radiogroup" aria-label={label} ref={listRef}>
+              {own && (
+                <button type="button" className="line" role="radio" aria-checked={value === typed} onClick={() => take(typed)}>
+                  <span>
+                    <strong>Use &ldquo;{typed}&rdquo;</strong>
+                    <small>Exactly as you typed it</small>
+                  </span>
+                </button>
+              )}
+              {found.map((option) => (
+                <button
+                  type="button"
+                  className="line"
+                  role="radio"
+                  key={option.value}
+                  aria-checked={option.value === value}
+                  onClick={() => take(option.value)}
+                >
+                  {tiles && <Tile name={option.label} />}
+                  <span>
+                    <strong>{option.label}</strong>
+                    {option.hint && <small>{option.hint}</small>}
+                  </span>
+                  <i className="tick" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            {!found.length && !own && <Empty title="Nothing matches">Try a shorter word.</Empty>}
+            {foot}
+          </div>
+        </Sheet>,
+        document.body
+      )}
+    </>
   );
 }

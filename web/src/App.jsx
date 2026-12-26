@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
+import { BarChart3, SlidersHorizontal, FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
 import { BrainPage } from "./Brain.jsx";
 import { ChatPage } from "./Chat.jsx";
 import { MikaSheet } from "./Connect.jsx";
@@ -7,7 +7,7 @@ import { Bar, Side } from "./Drawer.jsx";
 import { SettingsSheet } from "./Settings.jsx";
 import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
 import { WorkersPage } from "./Workers.jsx";
-import { OFFLINE, TOUCH, api, getUserId, isWide, post, share } from "./lib.js";
+import { OFFLINE, TOUCH, api, getUserId, isWide, nameOf, post, share } from "./lib.js";
 import { LOOKS, useKeyboard, useLook, useMedia } from "./look.js";
 import { useDrag, useMotion } from "./motion.js";
 import { PHONE } from "./phone.js";
@@ -59,7 +59,8 @@ function useDrawer({ frameRef, open, onOpen, onClose, phone }) {
     axis: "x",
     start: (distance, event) =>
       phone && (open ? distance < 0 : distance > 0) &&
-      !event.target.closest("pre, input, textarea"),
+      // A swipe that starts on a message answers it instead.
+      !event.target.closest(open ? "input" : "pre, .rich-table, input, textarea, .said, .text"),
     move: (distance) => {
       const at = Math.min(width(), Math.max(0, (open ? width() : 0) + distance));
       frameRef.current.style.transition = "none";
@@ -376,6 +377,21 @@ function App() {
       if (yes) api(`/tasks/${encodeURIComponent(task.id)}/forget`, { method: "POST" }).catch(fail);
     },
     onModel: () => openSettings("model"),
+    // One tap from the chat: which provider answers from now on.
+    onSwitch: (at) =>
+      setMenu({
+        at,
+        title: "Who answers in your chats",
+        items: [
+          ...model.providers.map((one) => ({
+            label: nameOf(one),
+            hint: one.state === "refused" ? "Needs a fix" : one.state === "later" ? `${one.name}, couldn't answer last time` : one.name,
+            on: one.used,
+            run: () => (one.state === "refused" ? openSettings("model") : useProvider(one).then((done) => done && say(`${nameOf(one)} answers now`))),
+          })),
+          { label: "Providers and keys", Icon: SlidersHorizontal, run: () => openSettings("model") },
+        ],
+      }),
     mika: Boolean(mika?.connected),
     model,
     onAgain: (task) =>
@@ -394,6 +410,16 @@ function App() {
         return false;
       }
     );
+
+  const useProvider = (one) =>
+    api(`/model/${encodeURIComponent(one.id)}/use`, { method: "POST" }).then((next) => {
+      setModel(next);
+      return true;
+    }, fail);
+  // What went wrong is kept with the provider, so read it again.
+  useEffect(() => {
+    if (chat.offer) api("/model").then(setModel, () => {});
+  }, [chat.offer]);
 
   /* ---------- settings ---------- */
 
@@ -451,9 +477,28 @@ function App() {
       {error && !(online === false && error === OFFLINE) && (
         <div className="notice bad enter" role="alert">
           <span>{error}</span>
-          <button className="icon" onClick={() => setError("")} aria-label="Dismiss">
+          <button
+            className="icon"
+            onClick={() => {
+              setError("");
+              chat.setOffer(null);
+            }}
+            aria-label="Dismiss"
+          >
             <X size={18} />
           </button>
+          {chat.offer && (
+            <div className="offer">
+              {chat.offer.others.map((one) => (
+                <button className="secondary small" key={one.id} onClick={async () => (await useProvider(one)) && chat.offer.again()}>
+                  Ask {nameOf(one)}
+                </button>
+              ))}
+              <button className="secondary small" onClick={() => openSettings("model")}>
+                Open Models
+              </button>
+            </div>
+          )}
         </div>
       )}
     </>

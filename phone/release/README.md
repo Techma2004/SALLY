@@ -54,13 +54,26 @@ Sign in with an account that can write to this repository.
 If the tag isn't there yet, GitHub may show **Create new tag** beside it. Leave
 the target on `feat/phone-app`.
 
+## Ways to reach the author
+
+`phone/contact.json` holds what **Contact the author** shows in the app. All of
+it is public. To change it on a phone:
+
+1. Open [the file on GitHub](https://github.com/Techma2004/SALLY/edit/feat/phone-app/phone/contact.json), signed in.
+2. Write between the empty quotes: a WhatsApp number with its country code and
+   no plus sign, an X name, or an email address. Leave out what you don't want to show.
+3. Press **Commit changes**. The next version of the app has it.
+
 ## For each version
 
 1. Raise the number in `phone/version.txt`, and write what's new in
-   `phone/whats-new.txt`, one line each.
+   `phone/release/notes.json`, as a new entry on top: what was added, what was
+   fixed, and what nobody has tried on a real phone. The release page, the app's
+   update page and its release notes all come from there.
 2. Push, and wait until the "Phone app" tests pass.
-3. Push a tag with that number, such as `phone-v0.5.0`, or make it in a browser
-   with a new release that has that tag.
+3. Push a tag with that number, or make it in a browser: open
+   [the page that starts 0.5.0](https://github.com/Techma2004/SALLY/releases/new?tag=phone-v0.5.0&target=feat%2Fphone-app&title=Sally+0.5.0+is+being+prepared&body=This+page+disappears+when+the+new+version+is+ready.+Please+use+%22Sally+for+Android%22+instead.&prerelease=1)
+   and press **Publish release**. It removes itself when the build is done.
 4. The owner approves it under **Actions**, "Phone release".
 
 Saved data has steps of its own. When a version changes how something is

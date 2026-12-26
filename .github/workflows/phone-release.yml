@@ -35,7 +35,9 @@ jobs:
         with:
           node-version: "22"
       - name: The tag must name the version in phone/version.txt
-        run: test "$GITHUB_REF_NAME" = "phone-v$(cat phone/version.txt)"
+        run: |
+          test "$GITHUB_REF_NAME" = "phone-v$(cat phone/version.txt)"
+          test "$(jq -r '.[0].version' phone/release/notes.json)" = "$(cat phone/version.txt)"
       - name: Test and build
         run: |
           npm ci --prefix web --no-audit --no-fund
@@ -82,10 +84,11 @@ jobs:
       - name: Put it where the app looks
         run: |
           apk="sally-$(cat phone/version.txt).apk"
+          python3 phone/release/describe.py --page > page.md
           if ! files=$(gh release view phone-app --json assets --jq '.assets[].name' 2> /dev/null); then
             # The tag "phone-app" is made by hand once: this job may not make a tag on new workflow files.
             gh release create phone-app --verify-tag --prerelease --title "Sally for Android" \
-              --notes-file phone/release/release-notes.md
+              --notes-file page.md
           elif grep -qx update.json <<< "$files"; then
             mkdir last && gh release download phone-app --dir last --pattern update.json
             gh release download phone-app --dir last --pattern "$(jq -r .file last/update.json)"
@@ -98,6 +101,7 @@ jobs:
           # The list goes last, so it never names a file that isn't there yet.
           gh release upload phone-app "$apk" --clobber
           gh release upload phone-app update.json --clobber
+          gh release edit phone-app --notes-file page.md > /dev/null
       - name: Remove the empty release that started this, if there is one
         run: |
           # GitHub's website can only make a tag together with a release. The tag stays.

@@ -1,3 +1,0 @@
-Connect services through MCP, and add skills and plugins from a link, a file or your own words.
-Settings has a page for each subject: memory, style and language, token use, what asks first, and more.
-Long chats and long answers are much lighter on your phone.

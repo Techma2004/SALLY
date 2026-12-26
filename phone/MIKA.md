@@ -30,4 +30,4 @@ your phone. Sally sends it jobs and asks you first when a job is risky.
    tap **Test and connect**.
 
 The Access token isn't the model key. The key that you gave Mika in step 3 can
-also go into Sally, under **Settings, Sally's model**, so that Sally can chat.
+also go into Sally, under **Settings, Models**, so that Sally can chat.

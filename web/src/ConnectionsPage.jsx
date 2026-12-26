@@ -166,7 +166,7 @@ export function ConnectionsPage({ model, ask, onError }) {
   const left = KNOWN.filter((known) => !servers.some((server) => server.address === known.address));
   return (
     <Panel about="Connect services, and Sally can use their tools in a chat. Reading runs by itself. Anything that changes something asks you first.">
-      {!model?.connected && <p className="problem">Sally needs a model before she can use these. Add one under Sally&rsquo;s model.</p>}
+      {!model?.connected && <p className="problem">Sally needs a model before she can use these. Add one in Settings, under Models.</p>}
       {word && <p className={word.good ? "worked enter" : "problem enter"} role="alert">{word.text}</p>}
 
       {servers.length > 0 && (

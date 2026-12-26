@@ -25,6 +25,8 @@ android {
         versionCode = code
         versionName = version
         buildConfigField("String", "UPDATES", "\"$updates\"")
+        // The commit, so anyone can find the code that a build was made from.
+        buildConfigField("String", "BUILD", "\"${providers.environmentVariable("GITHUB_SHA").orNull?.take(7) ?: "local"}\"")
     }
     // Sally's own rules and her link to Mika are plain Kotlin, tested apart.
     sourceSets["main"].kotlin.srcDir("../../core/src/main/kotlin")

@@ -263,6 +263,7 @@ function Start({ text, onOpen }) {
 
 export function TaskCard({ task, full, onOpen, onStop, onDecide, onAnswer, onCheck, current }) {
   const whole = full && task.state === "done" && task.result;
+  const line = whole ? "" : latest(task);
 
   return (
     <article
@@ -285,8 +286,8 @@ export function TaskCard({ task, full, onOpen, onStop, onDecide, onAnswer, onChe
           <small>{task.worker_label}</small>
         </p>
         <Route task={task} />
-        <div className="job-foot">
-          {!whole && <p>{latest(task)}</p>}
+        {(line || task.state === "unknown" || canStop(task)) && <div className="job-foot">
+          {line && <p>{line}</p>}
           {task.state === "unknown" && (
             <button className="secondary small" onClick={onCheck}>
               Check again
@@ -301,7 +302,7 @@ export function TaskCard({ task, full, onOpen, onStop, onDecide, onAnswer, onChe
               Stop
             </button>
           )}
-        </div>
+        </div>}
       </div>
       {whole && <Start text={task.result} onOpen={() => onOpen(task)} />}
       {task.state === "asking" && (

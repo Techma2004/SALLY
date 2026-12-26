@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PHONE } from "./phone.js";
 
 const KEY = "sally-motion";
 const less = () => window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -26,6 +27,9 @@ export function useMotion() {
   return [motion, setMotion];
 }
 
+/** A light touch back, where the device can. */
+export const buzz = () => (PHONE?.buzz ? PHONE.buzz() : navigator.vibrate?.(10));
+
 /** Slides an element from where something was to where it is now. */
 export function flyFrom(el, from) {
   if (!el?.animate || !from || !moves()) return;
@@ -42,9 +46,10 @@ export function flyFrom(el, from) {
 
 /**
  * Follow a finger along one axis. `start` says whether a drag may begin here,
- * `move` gets the distance, and `end` gets the distance and the speed.
+ * `move` gets the distance, and `end` gets the distance and the speed. `key`
+ * changes when the element does.
  */
-export function useDrag(ref, { axis, start, move, end }) {
+export function useDrag(ref, { axis, start, move, end }, key) {
   const live = useRefTo({ start, move, end });
 
   useEffect(() => {
@@ -89,18 +94,90 @@ export function useDrag(ref, { axis, start, move, end }) {
       from = null;
       dragging = false;
     };
+    // The browser or Android took the finger over, so nothing was decided.
+    const lost = () => {
+      if (dragging) live.current.end(0, 0);
+      from = null;
+      dragging = false;
+    };
 
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", go);
     el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointercancel", lost);
     return () => {
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", go);
       el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
+      el.removeEventListener("pointercancel", lost);
     };
-  }, []);
+  }, [key]);
+}
+
+const EDGE = 24;
+const CATCH = 48;
+const MOST = 72;
+
+/** Something under the finger that scrolls sideways by itself, like a table or code. */
+const slides = (el, root) => {
+  for (let at = el; at && at !== root; at = at.parentElement) {
+    if (at.matches("pre, input, textarea") || (at.scrollWidth > at.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(at).overflowX))) return true;
+  }
+  return false;
+};
+
+/**
+ * Swipe a message to answer it: Sally's to the right, your own to the left. The
+ * message follows the finger, and `reply` gets its id when you let go far enough.
+ */
+export function useSwipeReply(ref, reply, key) {
+  const live = useRefTo(null);
+
+  useDrag(ref, {
+    axis: "x",
+    start: (distance, event) => {
+      const bubble = event.target.closest(".said, .text");
+      const row = bubble?.closest("[data-message]");
+      const mine = bubble?.matches(".said");
+      // Android's own Back starts at the edges.
+      const from = event.clientX - distance;
+      if (!row || !/^\d+$/.test(row.dataset.message) || distance > 0 === mine) return false;
+      if (from < EDGE || from > window.innerWidth - EDGE || slides(event.target, bubble.parentElement)) return false;
+
+      const box = row.getBoundingClientRect();
+      row.style.setProperty("--y", `${Math.min(box.height, Math.max(0, event.clientY - box.top))}px`);
+      row.classList.add("swiping");
+      bubble.style.transition = "none";
+      live.current = { row, bubble, way: mine ? -1 : 1, caught: false };
+      return true;
+    },
+    move: (distance) => {
+      const { row, bubble, way, caught } = live.current;
+      const pull = Math.max(0, distance * way - 12);
+      // It gets heavier the further you pull.
+      const at = MOST * (1 - Math.exp(-pull / MOST));
+      const now = at >= CATCH;
+      bubble.style.transform = `translateX(${at * way}px)`;
+      row.style.setProperty("--pull", Math.min(1, at / CATCH));
+      if (now !== caught) {
+        row.classList.toggle("caught", now);
+        if (now) buzz();
+        live.current.caught = now;
+      }
+    },
+    end: (distance) => {
+      const { row, bubble, caught } = live.current;
+      live.current = null;
+      bubble.style.transition = "transform var(--calm) var(--out)";
+      bubble.style.transform = "";
+      row.style.setProperty("--pull", 0);
+      window.setTimeout(() => {
+        bubble.style.transition = "";
+        row.classList.remove("swiping", "caught");
+      }, 240);
+      if (caught && distance) reply(Number(row.dataset.message));
+    },
+  }, key);
 }
 
 function useRefTo(value) {

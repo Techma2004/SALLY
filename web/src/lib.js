@@ -28,6 +28,17 @@ export const OFFLINE = PHONE
   ? "Something went wrong in the app. Close it and open it again."
   : "Can't reach Sally. Is she running on your PC?";
 
+/** What an answer that isn't good says, with its status and whatever came along. */
+export async function whyNot(response, otherwise) {
+  let more = {};
+  try {
+    more = await response.json();
+  } catch {
+    // Non-JSON error body.
+  }
+  return Object.assign(new Error(more.detail || otherwise), { status: response.status, others: more.others });
+}
+
 export async function api(path, options) {
   let response;
 
@@ -39,15 +50,7 @@ export async function api(path, options) {
   }
 
   if (!response.ok) {
-    let detail = "";
-
-    try {
-      detail = (await response.json()).detail;
-    } catch {
-      // Non-JSON error body.
-    }
-
-    throw new Error(detail || `Request failed (${response.status}).`);
+    throw await whyNot(response, `Request failed (${response.status}).`);
   }
 
   return response.json();
@@ -82,6 +85,9 @@ export async function readEvents(response, onEvent) {
     }
   }
 }
+
+/** What to call a model provider. */
+export const nameOf = (provider) => provider.title || provider.host;
 
 /* ---------- words for times ---------- */
 

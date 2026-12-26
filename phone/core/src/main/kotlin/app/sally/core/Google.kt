@@ -51,6 +51,8 @@ internal class Google {
     companion object {
         const val NAME = "Google Gemini"
         private const val HOST = "generativelanguage.googleapis.com"
+        // As in Mika's GeminiModel.kt, Apache-2.0: see phone/licences/mika.txt.
+        private const val UNSIGNED = "skip_thought_signature_validator"
         private val REFUSED = setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII")
 
         /** Its own address, when [address] is Google's. */
@@ -82,10 +84,14 @@ internal class Google {
                     "system" -> rules += json("text" to text)
                     "assistant" -> {
                         if (text.isNotEmpty()) add("model", json("text" to text))
-                        for (use in message.optJSONArray("tool_calls")?.objects().orEmpty()) {
+                        for ((at, use) in message.optJSONArray("tool_calls")?.objects().orEmpty().withIndex()) {
                             val function = use.getJSONObject("function")
                             val part = use.optJSONObject("extra_content")?.optJSONObject("google")?.optJSONObject("part")
-                                ?: json("functionCall" to json("name" to function.text("name"), "args" to JSONObject(function.getString("arguments"))))
+                                // Another provider made this call, so Google's own sign for "not signed by me" stands in.
+                                ?: json(
+                                    "functionCall" to json("name" to function.text("name"), "args" to JSONObject(function.getString("arguments"))),
+                                    "thoughtSignature" to UNSIGNED.takeIf { at == 0 },
+                                )
                             calls[use.getString("id")] = part.getJSONObject("functionCall")
                             add("model", part)
                         }

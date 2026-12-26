@@ -3,22 +3,24 @@ import {
   ArrowLeft, BookOpen, Brain, Cable, BarChart3, ChevronRight, CircleHelp, Download, FileDown, Gauge, Info,
   MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Wrench,
 } from "lucide-react";
-import { api, post } from "./lib.js";
+import { api, nameOf, post } from "./lib.js";
 import { LOOKS } from "./look.js";
 import { ConnectionsPage } from "./ConnectionsPage.jsx";
 import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
-import { BackupPage, UpdatePage } from "./PhonePages.jsx";
-import { AboutPage, AskingPage, RememberPage, StylePage, UsagePage, short } from "./PhoneSettings.jsx";
+import { AboutPage, BackupPage, NotesPage, SourcesPage, UpdatePage } from "./PhonePages.jsx";
+import { AskingPage, RememberPage, StylePage, UsagePage, short } from "./PhoneSettings.jsx";
 import { SkillsPage } from "./SkillsPage.jsx";
-import { Empty, Loading, Panel, Sheet } from "./ui.jsx";
+import { Empty, Loading, Panel, Pick, Sheet } from "./ui.jsx";
 
 const HELP = ["help", "Help", CircleHelp, "Examples, commands and tips"];
 const PHONE_GROUPS = [
-  ["Sally", [
-    ["model", "Sally's model", Sparkles, "Service, key and model she chats with"],
+  ["Her model", [
+    ["model", "Models", Sparkles, "The providers, keys and models she chats with"],
     ["usage", "Token use", BarChart3, "What her answers cost, by day and model"],
+  ]],
+  ["Her manner", [
     ["style", "Style and language", MessageCircleHeart, "Persona, tone and the language of her answers"],
     ["remember", "Memory", Brain, "What she knows about you in every chat"],
   ]],
@@ -33,10 +35,15 @@ const PHONE_GROUPS = [
     ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
     ["backup", "Backup", FileDown, "Save your chats and jobs to a file, or bring them back"],
     HELP,
-    ["about", "About Sally", Info, "Version, source and licences"],
   ]],
+  ["", [["about", "About Sally", Info, "Version, release notes, source and licences"]]],
 ];
-const PHONE_PAGES = PHONE_GROUPS.flatMap(([, pages]) => pages);
+// Pages that open from About, and lead back there.
+const UNDER_ABOUT = [
+  ["sources", "Download sources", Download, "GitHub, or mirrors when it's slow"],
+  ["notes", "Release notes", BookOpen, "What each version brought"],
+];
+const PHONE_PAGES = [...PHONE_GROUPS.flatMap(([, pages]) => pages), ...UNDER_ABOUT];
 const PC_PAGES = [
   ["memory", "Memory", Brain, "What Sally remembers about you"],
   ["tools", "Tools", Wrench, "What she can do exactly"],
@@ -77,14 +84,17 @@ function SettingField({ field, models, value, onChange }) {
     const listed = models.some((model) => model.path === value);
 
     control = (
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {!listed && <option value={value}>{value} (not in models folder)</option>}
-        {models.map((model) => (
-          <option key={model.path} value={model.path}>
-            {model.name}, {model.size_gb} GB
-          </option>
-        ))}
-      </select>
+      <Pick
+        bare
+        id={id}
+        label={field.label}
+        value={value}
+        onChange={onChange}
+        options={[
+          ...(listed ? [] : [{ value, label: value, hint: "Not in the models folder" }]),
+          ...models.map((model) => ({ value: model.path, label: model.name, hint: `${model.size_gb} GB` })),
+        ]}
+      />
     );
   } else if (field.kind === "secret") {
     control = (
@@ -250,10 +260,22 @@ export function SettingsSheet({
     if (open && PHONE && !panel) api("/settings").then(setSums, () => {});
   }, [open, panel]);
 
+  // The pages that led here. The arrow goes back through them.
+  const [trail, setTrail] = useState([]);
+  useEffect(() => {
+    if (!open || !panel) setTrail([]);
+  }, [open, panel]);
+
   const show = (next) => {
     if (next === "mika") return onMika();
     setDeep(true);
+    if (panel) setTrail((now) => [...now, panel]);
     setPanel(next);
+  };
+  const back = () => {
+    setDeep(true);
+    setTrail((now) => now.slice(0, -1));
+    setPanel(trail.at(-1) || "");
   };
 
   const search = query.trim().toLowerCase();
@@ -316,16 +338,16 @@ export function SettingsSheet({
   );
 
   const values = {
-    model: model?.connected ? model.name : "Not set",
+    model: model?.connected ? nameOf(model) : "Not set",
     mika: mika?.connected ? "Connected" : "Not connected",
     look: LOOKS.find(([key]) => key === look)?.[1],
-    updates: health?.version,
+    about: health?.version,
     ...(sums && {
       usage: sums.tokens ? `${short(sums.tokens)} this week` : "None yet",
       style: sums.style,
       remember: sums.facts ? `${sums.facts} ${sums.facts === 1 ? "thing" : "things"}` : "Empty",
-      connections: sums.connections ? String(sums.connections) : "None",
-      skills: sums.skills ? String(sums.skills) : "None",
+      connections: sums.connections ? `${sums.connections} connected` : "None",
+      skills: sums.skills ? `${sums.skills} ${sums.skills === 1 ? "skill" : "skills"}` : "None",
       asking: sums.always_ask ? "Every time" : "Risky steps",
     }),
   };
@@ -333,8 +355,8 @@ export function SettingsSheet({
   const phoneHome = (
     <>
       {PHONE_GROUPS.map(([name, pages]) => (
-        <section key={name}>
-          <h3>{name}</h3>
+        <section key={name || "about"}>
+          {name && <h3>{name}</h3>}
           <ul className="lines">
             {pages.map(([key, title, Icon]) => (
               <Row key={key} Icon={Icon} title={title} value={values[key]} onClick={() => show(key)} />
@@ -425,7 +447,7 @@ export function SettingsSheet({
       head={
         <div className="sheet-title" key={panel}>
           {panel && (
-            <button className="icon" onClick={() => show("")} aria-label="All settings">
+            <button className="icon" onClick={back} aria-label={trail.length ? "Back" : "All settings"}>
               <ArrowLeft size={20} />
             </button>
           )}
@@ -458,10 +480,12 @@ export function SettingsSheet({
         {panel === "remember" && <RememberPage onError={onError} />}
         {panel === "asking" && <AskingPage onError={onError} />}
         {panel === "look" && <div className="panel">{looks}</div>}
-        {panel === "about" && <AboutPage health={health} />}
+        {panel === "about" && <AboutPage health={health} show={show} ask={ask} onError={onError} />}
+        {panel === "sources" && <SourcesPage ask={ask} onError={onError} />}
+        {panel === "notes" && <NotesPage health={health} />}
         {panel === "connections" && <ConnectionsPage model={model} ask={ask} onError={onError} />}
         {panel === "skills" && <SkillsPage model={model} ask={ask} onError={onError} />}
-        {panel === "updates" && <UpdatePage onError={onError} />}
+        {panel === "updates" && <UpdatePage onError={onError} onNotes={() => show("notes")} />}
         {panel === "backup" && <BackupPage ask={ask} onError={onError} />}
         {panel === "help" && PHONE && <PhoneHelp commands={commands} />}
         {panel === "help" && !PHONE && (

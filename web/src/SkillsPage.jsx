@@ -23,7 +23,7 @@ const Fact = ({ name, children }) => (
 /** A skill's text, which you can open before you install it. */
 function Inside({ skill }) {
   return (
-    <details className="inside">
+    <details className="fold">
       <summary>{skill.name}</summary>
       <p className="muted">{skill.about}</p>
       <Rich text={skill.text} />
@@ -281,7 +281,7 @@ export function SkillsPage({ model, ask, onError }) {
 
   return (
     <Panel about="A skill tells Sally how you want one kind of work done. A plugin brings skills and connections together.">
-      {!model?.connected && <p className="problem">Sally needs a model before she can use these. Add one under Sally&rsquo;s model.</p>}
+      {!model?.connected && <p className="problem">Sally needs a model before she can use these. Add one in Settings, under Models.</p>}
       {note}
       {data.plugins.length + data.skills.length > 0 && (
         <ul className="lines">

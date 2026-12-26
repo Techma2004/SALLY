@@ -3,7 +3,7 @@ import {
   Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, ThumbsDown, ThumbsUp,
 } from "lucide-react";
 import { clock, copy, share } from "./lib.js";
-import { flyFrom } from "./motion.js";
+import { buzz, flyFrom } from "./motion.js";
 import { PHONE } from "./phone.js";
 import { Rich } from "./Rich.jsx";
 import { TaskCard } from "./Tasks.jsx";
@@ -163,7 +163,7 @@ function useHold(onHold) {
       from.current = { x: event.clientX, y: event.clientY };
       drop();
       timer.current = window.setTimeout(() => {
-        navigator.vibrate?.(12);
+        buzz();
         onHold(el);
       }, HOLD_MS);
     },
@@ -276,6 +276,8 @@ export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSou
 
 // How the phone's core marks a thing that Sally just remembered.
 const KEPT = "remembered: ";
+// And that another provider answered than the one you chose.
+const INSTEAD = "instead of: ";
 
 export function Message({
   item, quoted, newest, lit, onLift, onReact, onAgain, onJump, onSources, tasks, jobs, say,
@@ -283,7 +285,7 @@ export function Message({
   const ref = useRef(null);
   const [copied, setCopied] = useState(false);
   const mine = item.role === "user";
-  const looked = (item.used || []).filter((one) => !one.startsWith(KEPT));
+  const looked = (item.used || []).filter((one) => !one.startsWith(KEPT) && !one.startsWith(INSTEAD));
   const lift = (el = ref.current) => onLift({ item, from: el.getBoundingClientRect() });
   const hold = useHold(lift);
 
@@ -353,6 +355,7 @@ export function Message({
         {item.used?.length > 0 && (
           <p className="used">
             {[
+              ...item.used.filter((one) => one.startsWith(INSTEAD)).map((one) => `${one.slice(INSTEAD.length)} couldn't answer, so ${label} did`),
               looked.length > 0 && `Looked in ${looked.join(", ")}`,
               ...item.used.filter((one) => one.startsWith(KEPT)).map((one) => `Remembered: ${one.slice(KEPT.length)}`),
             ].filter(Boolean).join(". ")}
@@ -380,7 +383,7 @@ export function Message({
       {item.route?.startsWith("share → ") && !item.streaming && newest && (
         <div className="actions">
           <button className="secondary" onClick={() => jobs.onShare(item, item.route.slice(8).split(" "))}>
-            Send it to {jobs.model?.host} once
+            Send it to {jobs.model && (jobs.model.title || jobs.model.host)} once
           </button>
         </div>
       )}

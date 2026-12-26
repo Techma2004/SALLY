@@ -82,7 +82,7 @@ while not mika.answers and time.time() < end:
 assert mika.answers == ["The second"], mika.answers
 
 # Sally's own model: set it up, talk, and let it propose jobs.
-settings("Sally's model")
+settings("Models")
 pick("Service", "Another service")
 fill("Address", "http://127.0.0.1:8766/v1")
 fill("Model key", KEY)

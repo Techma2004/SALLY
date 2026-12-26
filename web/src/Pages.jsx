@@ -269,9 +269,10 @@ export function PhoneHelp({ commands }) {
         </p>
       </section>
       <section className="group">
-        <h2>Reactions</h2>
+        <h2>Replies and reactions</h2>
         <p>
-          Hold a message to react to it. Sally sees your reaction with your next message, and can
+          Swipe one of Sally&rsquo;s messages to the right, or one of yours to the left, to reply to it.
+          Hold a message to react to it, copy it or reply. Sally sees your reaction with your next message, and can
           react to yours. A reaction never allows a job: that takes its own button.
         </p>
       </section>

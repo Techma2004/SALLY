@@ -38,14 +38,16 @@ class SallyApp : Application() {
         notices.createNotificationChannels(
             listOf(
                 NotificationChannel(WORK, "Jobs under way", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(UPDATE, "New versions of Sally", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(NEWS, "Jobs that need you or ended", NotificationManager.IMPORTANCE_HIGH),
             ),
         )
         updates = Updates(
             BuildConfig.UPDATES, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
-            cacheDir.resolve("update"), AndroidInstaller(this),
+            cacheDir.resolve("update"), AndroidInstaller(this), filesDir.resolve("updates.json"),
         )
-        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed)
+        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed, build = BuildConfig.BUILD, autoChanged = { UpdateJob.plan(this, it) })
+        UpdateJob.plan(this, updates.auto)
         wake()
     }
 
@@ -90,6 +92,12 @@ class SallyApp : Application() {
         notices.activeNotifications.filter { it.tag != null }.forEach { notices.cancel(it.tag, it.id) }
     }
 
+    /** Downloaded by itself and checked. Only you can install it. */
+    fun tellUpdate(version: String) {
+        if (screen?.visible == true) return
+        notices.notify(1, notice(UPDATE, "Sally $version is ready", "Tap, then open Settings, App updates to install it").setAutoCancel(true).build())
+    }
+
     fun workNotice(): Notification = notice(WORK, "Sally is following your jobs", "Tap to see them").setOngoing(true).build()
 
     private fun notice(channel: String, title: String, text: String) = Notification.Builder(this, channel)
@@ -104,5 +112,6 @@ class SallyApp : Application() {
     companion object {
         private const val WORK = "work"
         private const val NEWS = "news"
+        private const val UPDATE = "update"
     }
 }

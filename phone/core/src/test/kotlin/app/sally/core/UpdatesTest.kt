@@ -119,4 +119,69 @@ class UpdatesTest {
         offer { it.put("sha256", "short") }
         assertContains(updates.check().getString("problem"), "can't be read")
     }
+
+    private val home get() = "http://127.0.0.1:${server.address.port}"
+    private val android = object : Installer {
+        override fun problem(file: File, code: Int) = refusal
+        override fun open(file: File) = "opened"
+    }
+    private fun again() = Updates(home, 200, "0.2.0", File(folder, "update"), android)
+
+    @Test
+    fun `mirrors are off at first, come in your order, and GitHub stays last`() {
+        val page = updates.now()
+        assertFalse(page.getBoolean("mirrored") || page.getBoolean("auto"))
+        assertEquals(3, page.getJSONArray("mirrors").length())
+        val mine = listOf(json("name" to "Mine", "address" to "https://mirror.example"), json("address" to "https://b.example/x/"))
+        updates.choose(json("mirrored" to true, "mirrors" to list(mine)))
+        val kept = again().now()
+        assertEquals("""[{"address":"https://mirror.example/","name":"Mine"},{"address":"https://b.example/x/","name":"b.example"}]""", sorted(kept))
+        assertEquals("127.0.0.1", kept.getString("last"))
+        for (bad in listOf("http://mirror.example/", "https://localhost/", "https://me:pw@a.example/", "https://a.example/?x=", "")) {
+            assertFailsWith<Problem>(bad) { updates.choose(json("mirrors" to list(listOf(json("address" to bad))))) }
+        }
+        updates.choose(json("mirrors" to list(listOf<Any>())))
+        assertEquals(0, again().now().getJSONArray("mirrors").length())
+        assertEquals("GH-Proxy", updates.restore().getJSONArray("mirrors").getJSONObject(0).getString("name"))
+    }
+
+    private fun sorted(page: JSONObject) =
+        page.getJSONArray("mirrors").objects().joinToString(",", "[", "]") { """{"address":"${it.getString("address")}","name":"${it.getString("name")}"}""" }
+
+    @Test
+    fun `a mirror with a wrong file is passed over, and the list never comes from one`() {
+        offer()
+        updates.check()
+        val path = "$home/sally-0.2.1.apk"
+        // The mirrors in this test live on the same server, so the usual https rule is written around.
+        File(folder, "update.json").writeText(
+            json("mirrored" to true, "mirrors" to list(listOf("bad" to "$home/bad/", "good" to "$home/good/").map { json("name" to it.first, "address" to it.second) })).toString(),
+        )
+        files["bad/$path"] = app.copyOf().also { it[9] = 1 }
+        files["good/$path"] = app
+        val updates = again().also { it.check() }
+        updates.download()
+        while (updates.now().getString("state") == "downloading") Thread.sleep(20)
+        assertEquals("ready" to "good", updates.now().getString("state") to updates.now().getString("from"))
+        files.remove("good/$path")
+        File(folder, "update").deleteRecursively()
+        val direct = again().also { it.check(); it.download() }
+        while (direct.now().getString("state") == "downloading") Thread.sleep(20)
+        assertEquals("127.0.0.1", direct.now().getString("from"))
+    }
+
+    @Test
+    fun `by itself it downloads only when you switched that on, and never installs`() {
+        offer()
+        assertEquals(null, updates.byItself())
+        assertEquals(0, heard.size)
+        updates.choose(json("auto" to true))
+        assertEquals("0.2.1", updates.byItself())
+        // Still there when the app starts again, and no second download.
+        val asked = heard.size
+        assertEquals("ready", again().now().getString("state"))
+        assertEquals("0.2.1", again().byItself())
+        assertEquals(asked, heard.size)
+        assertEquals(0, opened.size)
+    }
 }

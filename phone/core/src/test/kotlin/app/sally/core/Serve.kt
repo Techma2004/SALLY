@@ -1,8 +1,10 @@
 package app.sally.core
 
 import com.sun.net.httpserver.HttpServer
+import java.io.File
 import java.net.InetSocketAddress
 import kotlin.concurrent.thread
+import kotlin.io.path.createTempDirectory
 
 /** The phone's core behind a small web server, to try the screens without a phone: gradle serve */
 fun main() {
@@ -15,7 +17,11 @@ fun main() {
     )
     // SALLY_GITHUB: another place that answers like GitHub, such as a copy of a real project.
     val project = System.getenv("SALLY_GITHUB")?.let { Project(it, "$it/raw") } ?: things.project
-    val phone = Phone(TestDb(), TestVault(), "0.1-try", project = project)
+    val updates = Updates("http://127.0.0.1:8771", 1, "0.1-try", createTempDirectory("sally").resolve("update").toFile(), object : Installer {
+        override fun problem(file: File, code: Int) = null
+        override fun open(file: File) = "Android asks you next."
+    })
+    val phone = Phone(TestDb(), TestVault(), "0.1-try", updates, project = project)
     thread(isDaemon = true) {
         while (true) Thread.sleep((phone.round() ?: 200).coerceIn(50, 200))
     }

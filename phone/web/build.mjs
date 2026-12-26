@@ -17,6 +17,7 @@ const read = (path) => readFileSync(resolve(web, path), "utf8");
 const licences = [
   ...["react", "react-dom", "scheduler", "lucide-react", "@fontsource/barlow", "@fontsource/barlow-semi-condensed"]
     .map((name) => [name, read(`node_modules/${name}/LICENSE`)]),
+  ["Mika", readFileSync(resolve(here, "../licences/mika.txt"), "utf8")],
   ...["emoji", "models"].map((name) => JSON.parse(read(`src/${name}.json`))).map(({ from, licence }) => [from, licence]),
 ].map(([name, text]) => `${name}\n\n${text.trim()}`).join("\n\n\n");
 
@@ -34,7 +35,7 @@ await build({
   },
   // The emoji list as text is quicker to start with than as code.
   json: { stringify: true },
-  define: { __LICENCES__: JSON.stringify(licences) },
+  define: { __LICENCES__: JSON.stringify(licences), __CONTACT__: readFileSync(resolve(here, "../contact.json"), "utf8"), __NOTES__: readFileSync(resolve(here, "../release/notes.json"), "utf8") },
   build: {
     outDir: resolve(process.argv[2] || resolve(here, "../android/app/src/main/assets/web")),
     emptyOutDir: true,

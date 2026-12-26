@@ -2,10 +2,8 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { api, post } from "./lib.js";
-import { PHONE } from "./phone.js";
-import { Loading, Panel, Switch } from "./ui.jsx";
+import { Loading, Panel, Pick, Switch } from "./ui.jsx";
 
-const HOME = "https://github.com/Techma2004/SALLY";
 const LANGUAGES = ["", "English", "French", "Spanish", "Portuguese", "Arabic", "Swahili", "Hausa", "Yoruba", "Igbo", "German", "Hindi", "Chinese"];
 const MANNERS = [
   ["Short", "Answer in one or two sentences unless I ask for more."],
@@ -37,16 +35,12 @@ export function StylePage({ onError }) {
 
   return (
     <Panel about="Sally follows this in every chat. It can't change when she asks for your permission.">
-      <label className="field">
-        Language of her answers
-        <select value={habits.language ?? ""} onChange={(event) => change({ language: event.target.value })}>
-          {LANGUAGES.map((name) => (
-            <option key={name} value={name}>
-              {name || "The one you write in"}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Pick
+        label="Language of her answers"
+        value={habits.language ?? ""}
+        options={LANGUAGES.map((name) => ({ value: name, label: name || "The one you write in" }))}
+        onChange={(language) => change({ language })}
+      />
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -299,36 +293,5 @@ export function ChatUsage({ id, onError }) {
       </section>
       <p className="muted foot">Sally sends the last 12 messages, not the whole chat. A new chat starts small again.</p>
     </div>
-  );
-}
-
-export function AboutPage({ health }) {
-  return (
-    <Panel about="Your own assistant, who hands jobs to other agents and asks you before risky steps.">
-      <dl className="facts">
-        <Count name="Version">{health?.version}</Count>
-        <Count name="Kept on">This phone only</Count>
-      </dl>
-      <div className="actions">
-        <button className="secondary" onClick={() => PHONE.open(HOME)}>
-          Sally on GitHub
-        </button>
-      </div>
-      <section className="group">
-        <h2>Made with</h2>
-        <p>
-          React and Lucide icons, the Barlow Semi Condensed letters, the list of model services from
-          models.dev, and emoji names from Emojibase.
-        </p>
-        <details className="inside">
-          <summary>Their licences</summary>
-          <pre className="licences">{typeof __LICENCES__ === "undefined" ? "" : __LICENCES__}</pre>
-        </details>
-      </section>
-      <section className="group">
-        <h2>Not in Sally yet</h2>
-        <p>Pictures, video, voice and attachments. Mika can do some of these on this phone.</p>
-      </section>
-    </Panel>
   );
 }

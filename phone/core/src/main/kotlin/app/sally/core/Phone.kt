@@ -25,6 +25,10 @@ class Phone(
     clock: () -> Long = System::currentTimeMillis,
     /** Seconds that a test of a model may take. */
     patience: Long = 45,
+    /** The commit this app was built from. */
+    private val build: String? = null,
+    /** You switched looking for updates by itself on or off. */
+    private val autoChanged: (Boolean) -> Unit = {},
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
@@ -76,7 +80,7 @@ class Phone(
         val ok = json("ok" to true)
 
         when (path[0]) {
-            "health" -> return json("status" to "ok", "name" to "SALLY", "version" to version)
+            "health" -> return json("status" to "ok", "name" to "SALLY", "version" to version, "build" to build)
             "system" -> return JSONObject()
             "mika" -> return mikaPage(method, id, data)
             "update" -> {
@@ -85,7 +89,8 @@ class Phone(
                     "check" -> page.check()
                     "download" -> page.download()
                     "install" -> page.install()
-                    else -> page.now()
+                    "restore" -> page.restore()
+                    else -> if (method == "PUT") page.choose(data).also { autoChanged(page.auto) } else page.now()
                 }
             }
 

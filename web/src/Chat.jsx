@@ -3,9 +3,9 @@ import {
   ArrowDown, ArrowUp, ChevronDown, ChevronUp, EllipsisVertical, ListPlus, Plus, Square,
   SquarePen, X,
 } from "lucide-react";
-import { TOUCH } from "./lib.js";
+import { TOUCH, nameOf } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
-import { moves } from "./motion.js";
+import { moves, useSwipeReply } from "./motion.js";
 import { PHONE } from "./phone.js";
 import { EmojiSheet } from "./EmojiSheet.jsx";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
@@ -48,7 +48,7 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
       <h1>What should we get done?</h1>
       {jobs.model?.connected && (
         <p className="muted">
-          You&rsquo;re talking with {jobs.model.name} at {jobs.model.host}. Mika&rsquo;s results stay on this phone.
+          You&rsquo;re talking with {jobs.model.name}, from {nameOf(jobs.model)}. Mika&rsquo;s results stay on this phone.
         </p>
       )}
 
@@ -80,7 +80,7 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
   );
 }
 
-function Composer({ chat, place, commands, onNewTask, onError }) {
+function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd }) {
   const { message, write, replyTo, messages, busy, send, stop, inputRef } = chat;
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -206,9 +206,25 @@ function Composer({ chat, place, commands, onNewTask, onError }) {
         <button className="icon add" onClick={onNewTask} aria-label="New task" title="New task">
           <Plus size={22} />
         </button>
+        {jobs.model?.connected && jobs.onSwitch && (tall || !message) && (
+          <button
+            className="answers"
+            onClick={(event) => jobs.onSwitch(event.currentTarget.getBoundingClientRect())}
+            aria-haspopup="dialog"
+            aria-label={`${nameOf(jobs.model)} answers. Change it`}
+          >
+            <span>{nameOf(jobs.model)}</span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+        )}
         {busy ? (
           <button className="send stop" onClick={stop} aria-label="Stop generating" title="Stop">
             <Square size={14} fill="currentColor" />
+          </button>
+        ) : onEnd && !message.trim() ? (
+          // It has a place of its own, so it never covers what you read.
+          <button className="send down" onClick={onEnd} aria-label="Go to the newest message" title="Newest message">
+            <ArrowDown size={20} />
           </button>
         ) : (
           <button
@@ -325,8 +341,6 @@ export function ChatPage({
   const handRef = useRef(0);
   const [all, setAll] = useState(null);
   const [atEnd, setAtEnd] = useState(true);
-  const [moving, setMoving] = useState(false);
-  const restRef = useRef(0);
   const [lifted, setLifted] = useState(null);
   const [sources, setSources] = useState(null);
   const [marking, setMarking] = useState(null);
@@ -377,10 +391,6 @@ export function ChatPage({
     else if (byHand && el.scrollTop < topRef.current - 2) stickRef.current = false;
     topRef.current = el.scrollTop;
     setAtEnd(near || stickRef.current);
-    // The button would cover what you read, so it goes when you stop moving.
-    setMoving(true);
-    window.clearTimeout(restRef.current);
-    restRef.current = window.setTimeout(() => setMoving(false), 1600);
   };
 
   const jump = (id) => {
@@ -403,6 +413,11 @@ export function ChatPage({
     chat.write(chat.message, item.id);
     window.setTimeout(() => chat.inputRef.current?.focus(), 60);
   };
+
+  useSwipeReply(logRef, (id) => {
+    const item = messages.find((one) => one.id === id);
+    if (item) reply(item);
+  }, `${chat.turn}${messages.length === 0}${loading}`);
 
   const waiting = busy && !messages.some((item) => item.streaming);
   const blank = messages.length === 0 && !busy;
@@ -501,18 +516,14 @@ export function ChatPage({
         )}
       </div>
 
-      {!atEnd && !blank && (
-        <button className={moving ? "to-end" : "to-end rest"} onClick={() => toEnd(true)} aria-label="Go to the newest message">
-          <ArrowDown size={19} />
-        </button>
-      )}
-
       <Composer
         chat={chat}
         place={named && chat.channel !== "main" ? named : ""}
         commands={commands}
         onNewTask={onNewTask}
         onError={onError}
+        jobs={jobs}
+        onEnd={!atEnd && !blank && (() => toEnd(true))}
       />
 
       <LiftedMessage

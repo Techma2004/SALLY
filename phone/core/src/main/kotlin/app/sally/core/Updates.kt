@@ -1,5 +1,6 @@
 package app.sally.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -17,10 +18,15 @@ interface Installer {
 }
 
 /**
- * Updates from inside the app. It looks only when you ask, tells the server
- * nothing about the phone, and always ends at Android's own install screen.
+ * Updates from inside the app. It looks when you ask, or once a day when you
+ * switched that on. It tells the server nothing about the phone, and always
+ * ends at Android's own install screen.
  *
- * [home] is a folder on the web that holds update.json and the app files.
+ * [home] is a folder on the web that holds update.json and the app files. The
+ * list always comes from there. The app file itself may come over a mirror, a
+ * site run by someone else, so its fingerprint has to match the one in the list
+ * and Android has to find Sally's own signature on it. [wishes] keeps what you
+ * chose here.
  */
 class Updates(
     private val home: String,
@@ -28,31 +34,96 @@ class Updates(
     private val name: String,
     private val folder: File,
     private val installer: Installer,
+    private val wishes: File = File(folder.path + ".json"),
 ) {
-    private class Found(val code: Int, val name: String, val file: String, val size: Long, val sha256: String, val news: List<String>)
+    private class Found(val code: Int, val name: String, val file: String, val size: Long, val sha256: String, val news: JSONArray, val notes: JSONArray)
+
+    private data class Mirror(val name: String, val address: String)
 
     private var state = "idle"
     private var found: Found? = null
     private var had = 0L
     private var problem: String? = null
     private var word: String? = null
+    private var from: String? = null
+    private var chosen = runCatching { JSONObject(wishes.readText()) }.getOrElse { JSONObject() }
+
+    init {
+        // Downloaded earlier, perhaps by itself. It's checked again before the install.
+        runCatching {
+            val was = read(JSONObject(File(folder, KEPT).readText()))
+            if (was.code > code && File(folder, was.file).length() == was.size) {
+                found = was
+                had = was.size
+                state = "ready"
+            }
+        }
+    }
 
     /** idle, current, found, downloading, ready or failed. */
     @Synchronized
     fun now(): JSONObject = json(
         "version" to name, "state" to state, "problem" to problem, "word" to word,
-        "found" to found?.let { json("version" to it.name, "size" to it.size, "news" to list(it.news)) },
-        "had" to had,
+        "found" to found?.let { json("version" to it.name, "size" to it.size, "news" to it.news, "notes" to it.notes) },
+        "had" to had, "from" to from, "auto" to auto, "mirrored" to mirrored,
+        "mirrors" to list(mirrors().map { json("name" to it.name, "address" to it.address) }), "last" to host(home),
     )
+
+    /** Looks once a day and downloads on Wi-Fi. Off until you want it. */
+    val auto get() = synchronized(this) { chosen.optBoolean("auto") }
+    private val mirrored get() = chosen.optBoolean("mirrored")
+    private fun mirrors(): List<Mirror> =
+        chosen.optJSONArray("mirrors")?.objects()?.map { Mirror(it.getString("name"), it.getString("address")) } ?: PRESETS
+
+    /** Changes "auto", "mirrored" or the whole list of "mirrors", in the order to try them. */
+    @Synchronized
+    fun choose(data: JSONObject): JSONObject {
+        for (key in listOf("auto", "mirrored")) if (data.has(key)) chosen.put(key, data.getBoolean(key))
+        data.optJSONArray("mirrors")?.let { all ->
+            if (all.length() > 10) throw Problem("Ten mirrors is the most.")
+            val clean = all.objects().map { one ->
+                val address = one.text("address").orEmpty().trim().trimEnd('/') + "/"
+                if (!ADDRESS.matches(address)) throw Problem("A mirror's address starts with https://, like https://mirror.example/.")
+                json("name" to (one.text("name")?.trim()?.take(40)?.ifEmpty { null } ?: host(address)), "address" to address)
+            }
+            chosen.put("mirrors", list(clean.distinctBy { it.getString("address") }))
+        }
+        return keep()
+    }
+
+    @Synchronized
+    fun restore(): JSONObject {
+        chosen.remove("mirrors")
+        return keep()
+    }
+
+    private fun keep(): JSONObject {
+        wishes.parentFile?.mkdirs()
+        wishes.writeText(chosen.toString())
+        return now()
+    }
+
+    /** What the phone does by itself on Wi-Fi: looks, and downloads. Null, or the version that is ready to install. */
+    fun byItself(): String? {
+        if (!auto || busy()) return null
+        val before = synchronized(this) { found?.name.takeIf { state == "ready" } }
+        if (before == null) {
+            check()
+            val wanted = synchronized(this) { found?.takeIf { state == "found" }?.also { state = "downloading"; had = 0 } } ?: return null
+            get(wanted)
+        }
+        return synchronized(this) { found?.name.takeIf { state == "ready" } }
+    }
+
+    private fun read(told: JSONObject) = Found(
+        told.getInt("code"), told.getString("version"), told.getString("file"), told.getLong("size"),
+        told.getString("sha256").lowercase(), told.getJSONArray("news"), told.optJSONArray("notes") ?: JSONArray(),
+    ).also { require(FILE.matches(it.file) && SHA.matches(it.sha256) && it.size in 1..MAX) }
 
     fun check(): JSONObject {
         if (busy()) return now()
         val next = try {
-            val told = JSONObject(open("update.json").use { it.inputStream.readBytes().decodeToString() })
-            Found(
-                told.getInt("code"), told.getString("version"), told.getString("file"), told.getLong("size"),
-                told.getString("sha256").lowercase(), told.getJSONArray("news").let { all -> (0 until all.length()).map { all.getString(it) } },
-            ).also { require(FILE.matches(it.file) && SHA.matches(it.sha256) && it.size in 1..MAX) }
+            read(JSONObject(open("$home/update.json").use { it.inputStream.readBytes().decodeToString() }))
         } catch (error: Missing) {
             return set("idle", "There are no updates to look at yet.")
         } catch (error: IOException) {
@@ -75,18 +146,32 @@ class Updates(
             if (state == "downloading" || state == "ready") return now()
             (found ?: throw Problem("Check for updates first.")).also { state = "downloading"; problem = null; had = 0 }
         }
-        Thread({
-            try {
-                fetch(wanted)
-            } catch (error: Missing) {
-                set("failed", "That version isn't there any more. Check for updates again.")
-            } catch (error: IOException) {
-                set("failed", "The download stopped. Check your connection, then try again.")
-            } catch (error: Exception) {
-                set("failed", "The download didn't work. Try again.")
-            }
-        }, "update").start()
+        Thread({ get(wanted) }, "update").start()
         return now()
+    }
+
+    /** Tries each mirror you switched on, in your order, and GitHub itself last. */
+    private fun get(wanted: Found) {
+        val direct = "$home/${wanted.file}"
+        val places = synchronized(this) { if (mirrored) mirrors() else emptyList() }.map { it.name to it.address + direct } + (host(home) to direct)
+        for ((at, place) in places.withIndex()) {
+            val why = try {
+                fetch(wanted, place.second)
+            } catch (error: Missing) {
+                "That version isn't there any more. Check for updates again."
+            } catch (error: IOException) {
+                "The download stopped. Check your connection, then try again."
+            } catch (error: Exception) {
+                "The download didn't work. Try again."
+            }
+            if (why == null) {
+                synchronized(this) { from = place.first }
+                set("ready")
+                return
+            }
+            folder.deleteRecursively()
+            if (at == places.lastIndex) set("failed", why)
+        }
     }
 
     fun install(): JSONObject {
@@ -105,11 +190,13 @@ class Updates(
         synchronized(this) { word = why }
     }
 
-    private fun fetch(wanted: Found) {
+    /** Downloads from one place. Null when the file is there and is what it should be, otherwise why not. */
+    private fun fetch(wanted: Found, place: String): String? {
         folder.deleteRecursively()
         folder.mkdirs()
+        synchronized(this) { had = 0 }
         val file = File(folder, wanted.file)
-        open(wanted.file).use { line ->
+        open(place).use { line ->
             file.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
@@ -123,11 +210,15 @@ class Updates(
             }
         }
         if (had < wanted.size) throw IOException("short")
-        if (hash(file) != wanted.sha256) {
-            drop("The file arrived damaged, so it was thrown away. Try again.")
-        } else {
-            installer.problem(file, wanted.code)?.let { drop(it) } ?: set("ready")
-        }
+        if (hash(file) != wanted.sha256) return "The file arrived damaged, so it was thrown away. Try again."
+        installer.problem(file, wanted.code)?.let { return it }
+        File(folder, KEPT).writeText(
+            json(
+                "code" to wanted.code, "version" to wanted.name, "file" to wanted.file, "size" to wanted.size,
+                "sha256" to wanted.sha256, "news" to wanted.news, "notes" to wanted.notes,
+            ).toString(),
+        )
+        return null
     }
 
     private fun drop(why: String): JSONObject {
@@ -159,8 +250,8 @@ class Updates(
 
     private class Missing : IOException()
 
-    private fun open(file: String): HttpURLConnection {
-        val line = URL("$home/$file").openConnection() as HttpURLConnection
+    private fun open(address: String): HttpURLConnection {
+        val line = URL(address).openConnection() as HttpURLConnection
         line.connectTimeout = 10_000
         line.readTimeout = 20_000
         // Android's usual name for itself tells the phone's model and version.
@@ -178,6 +269,14 @@ class Updates(
     private companion object {
         val FILE = Regex("sally-[0-9.]+\\.apk")
         val SHA = Regex("[0-9a-f]{64}")
+        val ADDRESS = Regex("https://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?/")
+        const val KEPT = "ready.json"
+        // Public copies of GitHub's downloads, run by others. The list is from Mika's UpdateMirrors.kt, Apache-2.0: see phone/licences/mika.txt.
+        // They are used only when you switch mirrors on.
+        val PRESETS = listOf(
+            Mirror("GH-Proxy", "https://gh-proxy.com/"), Mirror("GhFast", "https://ghfast.top/"), Mirror("GhProxy.net", "https://ghproxy.net/"),
+        )
+        fun host(address: String) = URL(address).host.removePrefix("www.")
         const val MAX = 200_000_000L
         const val OFFLINE = "I can't reach the update page. Check your internet connection, then try again."
     }

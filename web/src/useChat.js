@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { OFFLINE, TOUCH, api, post, readEvents } from "./lib.js";
+import { OFFLINE, TOUCH, api, post, readEvents, whyNot } from "./lib.js";
 
 export const MAIN = "main";
 const CHANNEL_KEY = "sally-channel";
@@ -18,12 +18,15 @@ export function useChat({ userId, onError, onJobs }) {
   const [replyTo, setReplyTo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Which other providers could answer what just failed.
+  const [offer, setOffer] = useState(null);
   const stickRef = useRef(true);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
   const draftRef = useRef(null);
   const channelRef = useRef(MAIN);
   const turnRef = useRef(0);
+  const sendRef = useRef(null);
 
   const owner = `user_id=${encodeURIComponent(userId)}`;
   const chatPath = (chatId) => `/conversations/${encodeURIComponent(chatId)}`;
@@ -227,6 +230,7 @@ export function useChat({ userId, onError, onJobs }) {
       flushDraft();
     }
     setBusy(true);
+    setOffer(null);
     onError("");
 
     try {
@@ -250,13 +254,7 @@ export function useChat({ userId, onError, onJobs }) {
       });
 
       if (!response.ok) {
-        let detail = "";
-        try {
-          detail = (await response.json()).detail;
-        } catch {
-          // Non-JSON error body.
-        }
-        throw new Error(detail || "Sally could not process the request.");
+        throw await whyNot(response, "Sally could not process the request.");
       }
 
       await readEvents(response, (event) => {
@@ -305,7 +303,11 @@ export function useChat({ userId, onError, onJobs }) {
       });
     } catch (err) {
       const stopped = err.name === "AbortError";
-      if (!stopped) onError(err.message);
+      if (!stopped) {
+        onError(err.message);
+        // A result that you shared was for one provider only, so it isn't sent along.
+        if (err.others) setOffer({ others: err.others, again: () => sendRef.current(content, { retry }) });
+      }
 
       if (turnRef.current !== asked) return;
       if (retry) giveBack();
@@ -327,6 +329,9 @@ export function useChat({ userId, onError, onJobs }) {
     }
   };
 
+  // The newest one, for a button that is pressed later.
+  sendRef.current = send;
+
   const tryAgain = (answer) => {
     const question = messages[messages.indexOf(answer) - 1];
     if (question?.role === "user") send(question.content, { retry: answer });
@@ -336,7 +341,7 @@ export function useChat({ userId, onError, onJobs }) {
 
   return {
     id, turn, current, title: current?.title || "", chats, channels, channel, messages,
-    message, write, replyTo, busy, loading, stickRef, inputRef,
+    message, write, replyTo, busy, loading, offer, setOffer, stickRef, inputRef,
     load, refresh, open, openChannel, blank, change, remove, react, send, tryAgain,
     addChannel, renameChannel, removeChannel,
     stop: () => abortRef.current?.abort(),
