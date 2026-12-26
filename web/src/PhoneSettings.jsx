@@ -318,9 +318,12 @@ export function AboutPage({ health }) {
         <h2>Made with</h2>
         <p>
           React and Lucide icons, the Barlow Semi Condensed letters, the list of model services from
-          models.dev, and emoji names from Emojibase. Each has an open licence, which you find in
-          the project on GitHub.
+          models.dev, and emoji names from Emojibase.
         </p>
+        <details className="inside">
+          <summary>Their licences</summary>
+          <pre className="licences">{typeof __LICENCES__ === "undefined" ? "" : __LICENCES__}</pre>
+        </details>
       </section>
       <section className="group">
         <h2>Not in Sally yet</h2>

@@ -176,3 +176,4 @@
 .share span { overflow-wrap: anywhere; }
 .share strong { font-weight: 600; }
 .share i { grid-column: 1 / -1; height: 5px; background: var(--accent); border-radius: 3px; transform-origin: left; }
+.licences { padding-bottom: 14px; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
