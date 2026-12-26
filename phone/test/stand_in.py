@@ -34,6 +34,8 @@ class Mika(ThreadingHTTPServer):
                 task.update(values)
 
         move(0.5, progress="Opening the page")
+        if "slow" in goal:
+            move(20)
         if "ask" in goal:
             move(1, status="waiting_for_answer", question="Which one do you mean?", options=["The first", "The second"])
             while task["status"] == "waiting_for_answer":
@@ -41,7 +43,7 @@ class Mika(ThreadingHTTPServer):
         if "phone" in goal:
             move(1, status="waiting_on_phone", app="Settings", message="Confirm this on the phone")
             move(6, status="running", progress="Confirmed")
-        move(20 if "slow" in goal else 2, progress="Reading what it found")
+        move(2, progress="Reading what it found")
         if "fail" in goal:
             move(1, status="failed", reason="The page didn't open")
         else:
