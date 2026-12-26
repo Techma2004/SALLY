@@ -1,7 +1,7 @@
 name: Phone app
 
 # Builds and tests the Android app, from this branch only. It releases nothing
-# and holds no key: the app comes out unsigned and is signed somewhere else.
+# and knows no secrets.
 on:
   push:
     branches: [feat/phone-app]
@@ -38,42 +38,47 @@ jobs:
       - name: Test Sally's rules and her link to Mika
         run: phone/android/gradlew --no-daemon -p phone/core test
 
-      - name: Build the app
+      # There is no lasting key yet, so each build signs itself with one that
+      # goes away with this machine. A new build can't be installed over an old
+      # one until the repository has a signing key of its own.
+      - name: Build and sign the app
         run: |
           phone/android/gradlew --no-daemon -p phone/android :app:assembleRelease
-          mkdir out
-          cp phone/android/app/build/outputs/apk/release/app-release-unsigned.apk out/sally-unsigned.apk
-          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" out/
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore once.jks -alias once -keyalg RSA -keysize 3072 -validity 9125 \
+            -dname "CN=Sally test build" -storepass "$password" -keypass "$password"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks once.jks --ks-pass "pass:$password" --out sally.apk \
+            phone/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          rm once.jks
+          "$tools/apksigner" verify --print-certs sally.apk
+          "$tools/aapt2" dump badging sally.apk | grep -E "^(package|sdkVersion|targetSdk|uses-permission)"
+          stat -c "%s bytes" sally.apk && sha256sum sally.apk
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: sally-unsigned
-          path: out
-          retention-days: 7
-
-      # Android installs only signed apps, so the emulator gets a copy with a
-      # key made here and thrown away with this machine.
-      - name: Tap through it on an emulator
+      - name: Start a pretend phone
         run: |
+          export ANDROID_AVD_HOME="$HOME/avd" && mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          (yes || true) | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_6
-
-          password="$(openssl rand -hex 12)"
-          keytool -genkeypair -keystore throwaway.jks -alias test -keyalg RSA -keysize 2048 -validity 2 \
-            -dname CN=throwaway -storepass "$password" -keypass "$password"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks throwaway.jks --ks-pass "pass:$password" \
-            --out test.apk out/sally-unsigned.apk
-
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -memory 3072 > emulator.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          python3 phone/test/on_phone.py test.apk pictures
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulator.log; exit 1; }
 
+      - name: Tap through the app against a pretend Mika
+        run: python3 phone/test/on_phone.py sally.apk pictures
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: sally.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
