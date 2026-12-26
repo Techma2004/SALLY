@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-import json
 
 from core.gateway.gateway import Gateway
 from core.gateway.whatsapp import WhatsAppGateway

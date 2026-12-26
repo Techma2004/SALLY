@@ -192,7 +192,3 @@ def load_user() -> dict:
         "user_location": "Unknown",
         "raw": {},
     }
-
-
-def load_or_create_facts() -> dict:
-    return load_user()

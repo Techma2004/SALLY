@@ -1,7 +1,7 @@
 from core.agent import AgentRuntime, Coordinator
 from core.agent.types import AgentSpec, AgentStatus
 from core.gateway import Gateway
-from core.science import convert_units, scientific_calculate
+from core.science import convert_units
 from core.tools.calculator import natural_expression
 
 

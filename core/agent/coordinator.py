@@ -94,14 +94,6 @@ class Coordinator:
 
         return route
 
-    def choose_agent(self, objective: str) -> str:
-        route = self.router.route(objective)
-
-        if route.route_type is RouteType.AGENT:
-            return route.target
-
-        return "planning"
-
     def _memory_context(self, objective: str) -> dict[str, str]:
         memories = self.memory.search(objective, limit=5)
 

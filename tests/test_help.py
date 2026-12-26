@@ -1,5 +1,3 @@
-import sys
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient

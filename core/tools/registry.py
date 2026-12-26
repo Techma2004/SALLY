@@ -1,20 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from core.tooling import ToolRegistry
 from core.science import (
     convert_units,
     scientific_calculate,
     scientific_constant,
 )
-
-
-@dataclass(frozen=True)
-class ToolInfo:
-    name: str
-    description: str
-    safety: str = "safe"
 
 
 def create_tool_registry() -> ToolRegistry:
@@ -82,33 +73,3 @@ def _machine_status() -> dict:
 
     return machine_status()
 
-
-TOOL_INFO = (
-    ToolInfo(
-        name="calculator",
-        description="Safely evaluates basic arithmetic expressions.",
-    ),
-    ToolInfo(
-        name="datetime",
-        description="Returns the current local date and time.",
-    ),
-    ToolInfo(
-        name="machine_status",
-        description=(
-            "Returns the live machine time, CPU, memory, battery, "
-            "uptime, platform, and architecture."
-        ),
-    ),
-    ToolInfo(
-        name="science_calculate",
-        description="Performs verified scientific calculations.",
-    ),
-    ToolInfo(
-        name="unit_convert",
-        description="Converts compatible scientific units.",
-    ),
-    ToolInfo(
-        name="scientific_constant",
-        description="Returns verified scientific constants.",
-    ),
-)
