@@ -13,6 +13,12 @@ import org.json.JSONObject
 object Talk {
     private const val RECENT = 12
     private const val LONG = 1_500
+    /** The newest messages keep up to [LONG] letters. Older ones are cut shorter, to spend fewer tokens. */
+    private const val FRESH = 4
+    private const val OLDER = 600
+    /** With "Save tokens" on. */
+    private const val FEW = 6
+    private const val OLDER_FEW = 400
     private const val RESULT = 6_000
 
     /** Marks an answer that was made from a result, so later answers near it are checked too. */
@@ -35,15 +41,18 @@ object Talk {
     fun context(
         messages: List<JSONObject>, jobs: List<JSONObject>, shared: Set<String>, mika: Boolean, today: String, services: List<String> = emptyList(),
         skills: List<Pair<String, String>> = emptyList(), manner: String? = null, language: String? = null, facts: List<String> = emptyList(),
+        /** Fewer and shorter old messages, no emoji reactions, short answers. */
+        thrifty: Boolean = false,
     ): Context {
-        val recent = messages.takeLast(RECENT)
-        val before = messages.dropLast(RECENT).filter { it.text("role") == "user" }.takeLast(8)
+        val recent = messages.takeLast(if (thrifty) FEW else RECENT)
+        val before = messages.dropLast(recent.size).filter { it.text("role") == "user" }.takeLast(if (thrifty) 4 else 8)
             .joinToString("; ") { it.text("content").orEmpty().replace(Regex("\\s+"), " ").take(100) }
         val reading = jobs.any { it.text("id") in shared && it.text("result") != null }
 
         val numbered = mutableMapOf<Int, JSONObject>()
-        val turns = recent.map { message ->
-            var text = message.text("content").orEmpty().short(LONG)
+        val turns = recent.mapIndexed { at, message ->
+            val most = if (at >= recent.size - FRESH) LONG else if (thrifty) OLDER_FEW else OLDER
+            var text = message.text("content").orEmpty().short(most)
             for (job in jobs.filter { !it.isNull("message_id") && it.optLong("message_id") == message.optLong("id") }) {
                 val number = numbered.size + 1
                 numbered[number] = job
@@ -63,6 +72,7 @@ object Talk {
         val rules = buildString {
             append("You are Sally, a warm and direct assistant on the user's Android phone. Today is $today. ")
             append("Answer ${language?.let { "in $it" } ?: "in the user's language"}, briefly, in Markdown when it helps. ")
+            if (thrifty) append("Use a few sentences at most, unless the user asks for more. ")
             if (manner != null) append("How the user wants you to be: $manner\n")
             if (facts.isNotEmpty()) append("What the user asked you to remember:\n${facts.joinToString("\n") { "- $it" }}\n")
             when {
@@ -99,10 +109,12 @@ object Talk {
             if (before.isNotEmpty()) append("\n\nEarlier in this chat the user wrote: $before")
         }
 
-        val near = reading || recent.any { it.text("route").orEmpty().run { endsWith(FROM_RESULT) || endsWith(FROM_TOOLS) } }
+        // Looked at over the longer stretch, so saving tokens never makes this less careful.
+        val near = reading || messages.takeLast(RECENT).any { it.text("route").orEmpty().run { endsWith(FROM_RESULT) || endsWith(FROM_TOOLS) } }
         val tools = buildSet {
             if (reading) return@buildSet
-            add(Model.Tool.REACT)
+            // A reaction can cost a second request, when the model sends only the emoji.
+            if (!thrifty) add(Model.Tool.REACT)
             // Words that aren't yours must not end up in what she remembers.
             if (!near) add(Model.Tool.KEEP)
             if (skills.isNotEmpty()) add(Model.Tool.OPEN)

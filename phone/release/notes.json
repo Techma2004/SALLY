@@ -6,10 +6,12 @@
       "Saved prompts: keep what you often ask, with {blanks} to fill in. They stay on this phone and aren't in the backup file yet.",
       "Hold one of your messages to edit and send it again, or to save it as a prompt.",
       "Read every answer aloud, under Style and language.",
-      "Five colours to choose from, under Look and motion."
+      "Five colours to choose from, under Look and motion.",
+      "Save tokens, a switch under Token use: less of the chat is sent and answers are shorter."
     ],
     "fixed": [
-      "The practice worker is gone. Jobs go to Mika, so connect it first under Workers."
+      "The practice worker is gone. Jobs go to Mika, so connect it first under Workers.",
+      "Long chats cost fewer tokens, because older long messages are sent shortened."
     ],
     "untried": "Tested with stand-ins for the services, not yet on a real phone or with a real Google key."
   },

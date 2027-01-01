@@ -24,6 +24,23 @@ class TalkTest {
         return answer.body
     }
 
+    @Test
+    fun `old long messages are cut shorter, and more so when saving tokens`() {
+        val messages = (1..14).map { json("id" to it, "role" to if (it % 2 == 1) "user" else "assistant", "content" to "x".repeat(2_000)) }
+        fun sent(thrifty: Boolean) = Talk.context(messages, emptyList(), emptySet(), false, "2027-01-01", thrifty = thrifty)
+        // The cut mark, " […]", is four letters.
+        val full = sent(false).turns.drop(1)
+        assertEquals(12, full.size)
+        assertEquals(1_504, full.last().text.length)
+        assertEquals(604, full.first().text.length)
+        val few = sent(true)
+        assertEquals(7, few.turns.size)
+        assertEquals(404, few.turns[1].text.length)
+        assertEquals(1_504, few.turns.last().text.length)
+        assertFalse(Model.Tool.REACT in few.tools)
+        assertTrue(Model.Tool.REACT in sent(false).tools)
+    }
+
     private fun connect(withMika: Boolean = true) {
         ask("POST", "/model", "address" to service.address, "key" to service.key, "name" to "small-1")
         if (withMika) ask("PUT", "/mika", "address" to "127.0.0.1:${mika.port}", "key" to mika.key)

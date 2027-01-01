@@ -246,7 +246,7 @@ class Phone(
                 chosen != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
-                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names(), habits.manner, habits.language, habits.remembered())
+                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names(), habits.manner, habits.language, habits.remembered(), habits.thrifty)
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
                     val onText = { text: String ->

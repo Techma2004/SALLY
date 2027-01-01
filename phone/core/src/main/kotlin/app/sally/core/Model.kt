@@ -81,7 +81,7 @@ class Model(
             """{"type":"function","function":{"name":"give_mika_a_job",
             "description":"Propose a job for Mika, the assistant that can use this phone: search the web, read pages, find files, open apps, send messages. The user sees the job and may have to allow it.",
             "parameters":{"type":"object","properties":{"job":{"type":"string",
-            "description":"The whole job in one or two plain sentences, with every name, place and date it needs. Only what the user asked for."}},
+            "description":"The whole job in one or two plain sentences, with every name, place and date it needs. Only what the user asked for. Each job costs Mika many tokens, so keep steps that belong together in one job."}},
             "required":["job"]}}}""",
         ),
         RESULT(

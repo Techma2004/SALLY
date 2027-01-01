@@ -228,6 +228,7 @@ function Totals({ total }) {
 }
 
 export function UsagePage({ onError }) {
+  const [habits, change] = useHabits(onError);
   const [span, setSpan] = useState(7);
   const [data, setData] = useState(null);
   useEffect(() => {
@@ -242,6 +243,18 @@ export function UsagePage({ onError }) {
 
   return (
     <Panel about="Tokens are what model services count and charge for. This is what Sally used. Mika counts her own.">
+      {habits && (
+        <Switch
+          label="Save tokens"
+          about="Sends less of the chat, asks for short answers and drops emoji reactions"
+          on={habits.save_tokens}
+          onChange={(on) => change({ save_tokens: on })}
+        />
+      )}
+      <p className="muted foot">
+        In Mika, most tokens go on her tools and skills. Switching off the ones you don&rsquo;t use, in Mika&rsquo;s own
+        settings, saves the most there.
+      </p>
       <div className="spans" role="group" aria-label="How far back">
         {SPANS.map(([days, name]) => (
           <button key={days} aria-pressed={span === days} onClick={() => setSpan(days)}>
