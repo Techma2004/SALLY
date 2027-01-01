@@ -7,6 +7,7 @@
       "What's new in Settings has a button that opens the page a new thing is on."
     ],
     "fixed": [
+      "The download progress bars, for the voice and for app updates, now fill as the download goes. They stayed empty before, because they had no colour.",
       "The voice download goes on from where it stopped after a dropped line or a closed app, instead of starting that part again. See it under Voice, in Settings."
     ],
     "untried": "Tried with stand-ins on a computer, not yet on a phone. Some phones' battery savers may still close Sally."
