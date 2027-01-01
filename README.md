@@ -314,9 +314,17 @@ The interface uses the Barlow typeface (SIL Open Font License 1.1), which is bun
 
 ### Background Tasks
 
-In the chat, write `/task` and then one job per line. SALLY answers at once, and the jobs carry on in the background while you chat. The **Tasks** page starts jobs without the chat and shows live steps, results and a Stop button. The **Workers** page shows who can do them: Mika and Hermes aren't connected yet.
+In the chat, write `/task` and then one job per line. SALLY hands each job to a worker, and it goes on while you chat. The **Tasks** page starts jobs without the chat and shows live steps, results and a Stop button. Tasks are saved in the SQLite database. The workers go on while SALLY is closed, and she asks them how it went when she's back.
 
-For now only a practice worker exists. It counts to ten and does nothing else. Tasks are saved in the SQLite database, so an unfinished practice task continues after a restart. `AGENT_MAX_SUBAGENTS` sets how many run at the same time.
+Two workers can do jobs: [Mika](https://github.com/wangzan101/Mika) on your Android phone and [Hermes](https://github.com/NousResearch/hermes-agent) on your PC. Connect them on the **Workers** page, which also says where to find each key.
+
+- **Who gets a job:** start the line with a name (`mika: find a train`), or say "on my phone" or "on my PC". Otherwise Hermes gets it, or Mika when only she is connected.
+- **Your yes comes first:** SALLY asks before a job that could spend money, call or message someone, delete or install something, or change anything she can't judge. Plain rules decide this, not an AI model. Only a job that clearly just looks something up starts by itself.
+- **During a job** a worker can ask you something, or ask for a yes to one step. SALLY only ever passes on "once" or "no" for a step, never "always".
+- **Nothing runs twice:** a job keeps one ID. When a connection drops, SALLY asks about that same job instead of sending it again.
+- **Keys** go only to an address on this PC or your own network, and stay in `memory/workers.json`, which Git ignores and only your own account can read. That traffic isn't encrypted, so connect Mika over your own Wi-Fi or hotspot, not a shared one.
+
+The two connections follow Mika's and Hermes's own code and are tested with stand-ins. They haven't been tried with the real apps yet.
 
 ### Shared Brain
 

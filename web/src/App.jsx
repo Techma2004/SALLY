@@ -3,6 +3,7 @@ import { BarChart3, SlidersHorizontal, FolderInput, Pencil, Pin, PinOff, Search,
 import { BrainPage } from "./Brain.jsx";
 import { ChatPage } from "./Chat.jsx";
 import { MikaSheet } from "./Connect.jsx";
+import { WorkerSheet } from "./ConnectWorker.jsx";
 import { Bar, Side } from "./Drawer.jsx";
 import { SettingsSheet } from "./Settings.jsx";
 import { SavedSheet } from "./Saved.jsx";
@@ -95,6 +96,10 @@ function App() {
   const [savedSheet, setSavedSheet] = useState(false);
   const [mikaSheet, setMikaSheet] = useState(false);
   const [mika, setMika] = useState(null);
+  // On a PC: who is connected, and whose sheet is open.
+  const [links, setLinks] = useState(null);
+  const [linking, setLinking] = useState(null);
+  const [forWorker, setForWorker] = useState(null);
   const [model, setModel] = useState(null);
   const [settings, setSettings] = useState({ open: false, panel: "" });
   const [menu, setMenu] = useState(NO_MENU);
@@ -120,7 +125,7 @@ function App() {
 
   const fail = (err) => setError(err.message);
   const say = (text) => setWord({ text });
-  const workers = listWorkers(mika);
+  const workers = listWorkers(PHONE ? { mika } : links);
   // An address in an answer opens only after you've seen all of it.
   const openLink = async (address) => {
     const yes = await ask({ title: "Open this address?", text: address, action: "Open it" });
@@ -152,6 +157,9 @@ function App() {
     if (PHONE) {
       api("/mika").then(setMika, fail);
       api("/model").then(setModel, fail);
+    } else {
+      // Offline has its own line on the screen.
+      api("/workers").then(setLinks, (err) => err.message !== OFFLINE && fail(err));
     }
     chat
       .load()
@@ -186,6 +194,7 @@ function App() {
 
   const reconnect = () => {
     setError("");
+    if (!PHONE) api("/workers").then(setLinks, () => {});
     refreshStatus()
       .then(chat.chats.length ? chat.refresh : chat.load)
       .catch(() => {});
@@ -381,7 +390,11 @@ function App() {
 
   /* ---------- jobs ---------- */
 
-  const newTask = () => setTaskSheet(true);
+  const connect = (name) => (PHONE ? setMikaSheet(true) : setLinking(name));
+  const newTask = (worker) => {
+    setForWorker(typeof worker === "string" ? worker : null);
+    setTaskSheet(true);
+  };
   const jobs = {
     onStop: (task) =>
       api(
@@ -446,14 +459,20 @@ function App() {
         .catch(fail),
     onChat: (task) => openChat(task.conversation_id),
   };
-  const addTask = (goal, channel) =>
-    post("/tasks", { goal, user_id: userId, worker: usual(workers), channel }).then(
+  const addTask = async (goal, channel) => {
+    if (!usual(workers)) {
+      say("Connect a worker first");
+      go("workers");
+      return false;
+    }
+    return post("/tasks", { goal, user_id: userId, worker: usual(workers), channel }).then(
       () => true,
       (err) => {
         fail(err);
         return false;
       }
     );
+  };
 
   const useProvider = (one) =>
     api(`/model/${encodeURIComponent(one.id)}/use`, { method: "POST" }).then((next) => {
@@ -622,7 +641,8 @@ function App() {
                   tasks={tasks}
                   onNew={newTask}
                   onOpen={(task) => go("tasks", task.id)}
-                  onConnect={PHONE && (() => setMikaSheet(true))}
+                  onConnect={connect}
+                  canConnect={PHONE ? ["mika"] : ["mika", "hermes"]}
                 />
               )}
               {view === "brain" && (
@@ -686,13 +706,12 @@ function App() {
           onClose={() => setTaskSheet(false)}
           userId={userId}
           workers={workers}
-          onConnect={
-            PHONE &&
-            (() => {
-              setTaskSheet(false);
-              setMikaSheet(true);
-            })
-          }
+          asked={forWorker}
+          onConnect={() => {
+            setTaskSheet(false);
+            if (PHONE) setMikaSheet(true);
+            else go("workers");
+          }}
           channel={chat.channels.find((one) => one.id === chat.channel) || chat.channels[0]}
           onStarted={(task) => {
             setTaskSheet(false);
@@ -705,6 +724,16 @@ function App() {
             onClose={() => setMikaSheet(false)}
             mika={mika}
             onChange={setMika}
+            ask={ask}
+            say={say}
+          />
+        )}
+        {!PHONE && (
+          <WorkerSheet
+            name={linking}
+            onClose={() => setLinking(null)}
+            links={links}
+            onChange={setLinks}
             ask={ask}
             say={say}
           />

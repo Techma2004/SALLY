@@ -11,6 +11,8 @@ from pathlib import Path
 
 
 class TaskState(str, Enum):
+    # Waits for you: may it start, or a worker's own question.
+    ASKING = "asking"
     QUEUED = "queued"
     RUNNING = "running"
     STOPPING = "stopping"
@@ -24,6 +26,9 @@ class TaskState(str, Enum):
 
 
 ACTIVE_STATES = (TaskState.QUEUED, TaskState.RUNNING, TaskState.STOPPING)
+# A job with an outside worker is also open while it asks you something, and
+# while SALLY can't see how it's doing: she keeps asking about that same job.
+OPEN_STATES = (*ACTIVE_STATES, TaskState.ASKING, TaskState.UNKNOWN)
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,21 @@ class Task:
 
 
 @dataclass(frozen=True)
+class TaskLink:
+    """Where a job stands with the outside worker that does it."""
+
+    task_id: str
+    brief: str | None = None  # The exact words the worker gets.
+    ask: str | None = None
+    sent_at: str | None = None  # Written down before the job goes out.
+    remote_id: str | None = None  # The worker's name for it, once it's known.
+    stop_sent: int = 0
+    answer: str | None = None
+    answer_to: str | None = None
+    seen: int = -1  # The worker's last step that is saved.
+
+
+@dataclass(frozen=True)
 class TaskEvent:
     id: int
     task_id: str
@@ -50,7 +70,7 @@ class TaskEvent:
     created_at: str
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -92,6 +112,19 @@ class TaskStore:
                     FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS task_links (
+                    task_id TEXT PRIMARY KEY,
+                    brief TEXT,
+                    ask TEXT,
+                    sent_at TEXT,
+                    remote_id TEXT,
+                    stop_sent INTEGER NOT NULL DEFAULT 0,
+                    answer TEXT,
+                    answer_to TEXT,
+                    seen INTEGER NOT NULL DEFAULT -1,
+                    FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_tasks_user_created
                 ON tasks(user_id, created_at DESC);
 
@@ -127,7 +160,7 @@ class TaskStore:
         connection.execute(
             "INSERT INTO task_events (task_id, kind, text, created_at) "
             "VALUES (?, ?, ?, ?)",
-            (task_id, kind, text, _now()),
+            (task_id, kind, text, now()),
         )
 
     def create(
@@ -138,20 +171,23 @@ class TaskStore:
         worker: str,
         conversation_id: str | None = None,
         message_id: int | None = None,
+        brief: str | None = None,
+        ask: str | None = None,
     ) -> Task:
-        now = _now()
+        """A new task. With ``ask`` it waits for your answer first."""
+        created = now()
         task = Task(
             id=uuid.uuid4().hex,
             user_id=user_id,
             goal=goal,
             worker=worker,
-            state=TaskState.QUEUED,
+            state=TaskState.ASKING if ask else TaskState.QUEUED,
             result=None,
             error=None,
             conversation_id=conversation_id,
             message_id=message_id,
-            created_at=now,
-            updated_at=now,
+            created_at=created,
+            updated_at=created,
         )
 
         with self._connect() as connection:
@@ -167,13 +203,32 @@ class TaskStore:
                     task.state.value,
                     conversation_id,
                     message_id,
-                    now,
-                    now,
+                    created,
+                    created,
                 ),
+            )
+            connection.execute(
+                "INSERT INTO task_links (task_id, brief, ask) VALUES (?, ?, ?)",
+                (task.id, brief, ask),
             )
             self._add_event(connection, task.id, "state", task.state.value)
 
         return task
+
+    def link(self, task_id: str) -> TaskLink:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM task_links WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        return TaskLink(**dict(row)) if row else TaskLink(task_id)
+
+    def set_link(self, task_id: str, **values: str | int | None) -> None:
+        names = ", ".join(f"{name} = ?" for name in values)
+        with self._connect() as connection:
+            connection.execute(
+                f"UPDATE task_links SET {names} WHERE task_id = ?",
+                (*values.values(), task_id),
+            )
 
     def get(self, task_id: str, user_id: str | None = None) -> Task | None:
         with self._connect() as connection:
@@ -230,7 +285,7 @@ class TaskStore:
                 "UPDATE tasks SET state = ?, result = COALESCE(?, result), "
                 "error = COALESCE(?, error), updated_at = ? "
                 f"WHERE id = ? AND state IN ({marks})",
-                (to.value, result, error, _now(), task_id, *allowed),
+                (to.value, result, error, now(), task_id, *allowed),
             ).rowcount
 
             if changed:
@@ -238,12 +293,23 @@ class TaskStore:
 
         return bool(changed)
 
-    def add_step(self, task_id: str, text: str) -> None:
+    def add_step(self, task_id: str, text: str, *, once: bool = False) -> bool:
+        """Saves a step. With ``once``, not when the last step says the same."""
         with self._connect() as connection:
+            if once:
+                last = connection.execute(
+                    "SELECT text FROM task_events WHERE task_id = ? AND kind = 'step' "
+                    "ORDER BY id DESC LIMIT 1",
+                    (task_id,),
+                ).fetchone()
+                if last is not None and last["text"] == text:
+                    return False
+
             self._add_event(connection, task_id, "step", text)
             connection.execute(
-                "UPDATE tasks SET updated_at = ? WHERE id = ?", (_now(), task_id)
+                "UPDATE tasks SET updated_at = ? WHERE id = ?", (now(), task_id)
             )
+        return True
 
     def events(self, task_id: str, kind: str | None = None) -> list[TaskEvent]:
         query = "SELECT * FROM task_events WHERE task_id = ?"
