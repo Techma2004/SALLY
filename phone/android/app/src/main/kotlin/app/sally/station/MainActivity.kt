@@ -136,6 +136,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (app.screen === this) app.screen = null
         calls.shutdown()
+        supertonic.close()
         voice?.shutdown()
         web.destroy()
         super.onDestroy()
@@ -168,7 +169,27 @@ class MainActivity : Activity() {
     private var voiceReady = false
     private var toRead: String? = null
 
+    /** The downloaded voice, once you've chosen it. */
+    private val supertonic by lazy { Speaking(app.voice) }
+
     private fun readOut(text: String) {
+        val speaker = app.phone.speaker() ?: return readWithPhone(text)
+        toRead = null
+        voice?.stop()
+        supertonic.say(
+            text, speaker,
+            done = { run("window.sallySpoke?.()") },
+            failed = {
+                runOnUiThread {
+                    Toast.makeText(this, "Supertonic couldn't speak, so your phone's voice reads it.", Toast.LENGTH_LONG).show()
+                    readWithPhone(text)
+                }
+            },
+        )
+    }
+
+    private fun readWithPhone(text: String) {
+        supertonic.stop()
         toRead = text
         if (voiceReady) return sayNow()
         if (voice != null) return // It's still starting, and reads the newest words then.
@@ -208,6 +229,7 @@ class MainActivity : Activity() {
     }
 
     private fun hushNow() {
+        supertonic.stop()
         toRead = null
         voice?.stop()
         if (::web.isInitialized) run("window.sallySpoke?.()")

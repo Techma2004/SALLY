@@ -37,5 +37,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging { resources.excludes += setOf("**/*.kotlin_module", "**/*.kotlin_builtins", "META-INF/*.version") }
+    packaging {
+        resources.excludes += setOf("**/*.kotlin_module", "**/*.kotlin_builtins", "META-INF/*.version")
+        // The voice engine is large, so it travels packed, and only 64-bit phones
+        // get it. The others keep the small file beside it, so Sally still installs.
+        jniLibs.useLegacyPackaging = true
+        jniLibs.excludes += setOf("armeabi-v7a", "x86", "x86_64").map { "lib/$it/libonnxruntime.so" }
+    }
+}
+
+dependencies {
+    // Runs the downloadable voice on the phone (MIT licence).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
 }

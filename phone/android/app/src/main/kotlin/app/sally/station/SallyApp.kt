@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import app.sally.core.Phone
 import app.sally.core.Updates
+import app.sally.core.VoicePack
 import app.sally.core.text
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -24,6 +26,9 @@ class SallyApp : Application() {
 
     lateinit var updates: Updates
         private set
+
+    /** The downloaded voice. */
+    val voice by lazy { filesDir.resolve("voice") }
 
     /** Copies of the files that jobs made. */
     val media by lazy { filesDir.resolve("media") }
@@ -56,6 +61,8 @@ class SallyApp : Application() {
         phone = Phone(
             PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed, build = BuildConfig.BUILD,
             autoChanged = { UpdateJob.plan(this, updates) }, media = media,
+            // The voice engine is packed for 64-bit phones only.
+            voices = if (Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") VoicePack(voice) else null,
         )
         UpdateJob.plan(this, updates)
         wake()

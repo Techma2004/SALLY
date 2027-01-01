@@ -18,6 +18,8 @@ const licences = [
   ...["react", "react-dom", "scheduler", "lucide-react", "@fontsource/barlow", "@fontsource/barlow-semi-condensed"]
     .map((name) => [name, read(`node_modules/${name}/LICENSE`)]),
   ["Mika", readFileSync(resolve(here, "../licences/mika.txt"), "utf8")],
+  ...[["Supertonic", "supertonic"], ["ONNX Runtime", "onnxruntime"]]
+    .map(([name, file]) => [name, readFileSync(resolve(here, `../licences/${file}.txt`), "utf8")]),
   ...["emoji", "models"].map((name) => JSON.parse(read(`src/${name}.json`))).map(({ from, licence }) => [from, licence]),
 ].map(([name, text]) => `${name}\n\n${text.trim()}`).join("\n\n\n");
 

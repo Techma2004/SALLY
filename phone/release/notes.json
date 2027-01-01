@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.8.0",
+    "added": [
+      "Supertonic, a smoother voice for reading aloud that runs on your phone. Choose it under Style and language, then download it (104 MB). Four speakers."
+    ],
+    "fixed": [],
+    "untried": "The voice was tried on a computer, not yet on a phone. The app is about 12 MB bigger for it."
+  },
+  {
     "version": "0.7.0",
     "added": [
       "Pictures, video, voice notes and files that Mika makes now show in the chat. Open or share them from there.",

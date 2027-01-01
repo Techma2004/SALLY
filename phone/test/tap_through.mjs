@@ -124,4 +124,8 @@ await tap("New chat",300); await say("/task Find a picture"); await until(()=>S(
 await tap("Share poster.png",100,S()); await tap("Open poster.png in an app",100,S()); assert.deepEqual(shown,[[0,"share"],[0,"open"]]);
 // A newer version is highlighted in Settings.
 await drawer(); await tap("Settings",300); await tap("App updates",400); await tap("Check for updates",700); await tap("All settings",500); has("Sally 0.2-try is here",P().textContent); has("A pretend new thing",P().textContent); await tap("See what",400); has("You have Sally 0.1-try",P().textContent); await tap("Done",200,P());
+// A downloadable voice: choose it, download it, pick a speaker and hear it.
+await drawer(); await tap("Settings",300); await tap("Style and language",500); await tap("Voice that reads aloud",200); await tap("Supertonic",400); has("Supertonic runs on your phone",P().textContent);
+await tap("Download,",900); await until(()=>P().textContent.includes("Hear it"),"the voice"); const before=spoken.length; await tap("Hear it",200); assert.equal(spoken.length,before+1);
+await tap("Speaker",200); await tap("Man 1",300); has("Man 1",P().textContent); await tap("Remove it",500); has("Download,",P().textContent); await tap("Done",200,P());
 console.log("ok",errs); process.exit(errs.length?1:0);
