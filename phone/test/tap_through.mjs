@@ -1,8 +1,9 @@
 // Taps through every screen of the phone app in a pretend browser, against the
 // app's real core (gradle serve) and the stand-ins. CI runs it: phone-app.yml.
-const latest=JSON.parse((await import("fs")).readFileSync(new URL("../release/notes.json",import.meta.url)))[0].version;
 import {JSDOM,VirtualConsole} from "jsdom"; import {readFileSync,readdirSync} from "fs"; import assert from "assert";
 const B="http://127.0.0.1:5690",dist=(process.env.SALLY_SCREENS||"/tmp/phoneweb")+"/assets/"; const js=readFileSync(dist+readdirSync(dist).find(f=>f.endsWith(".js")),"utf8");
+// Run from the top of the repository.
+const latest=JSON.parse(readFileSync("phone/release/notes.json"))[0].version;
 const z=ms=>new Promise(r=>setTimeout(r,ms)); const vc=new VirtualConsole(),errs=[];vc.on("jsdomError",e=>errs.push(e.message));vc.on("error",(...a)=>errs.push(a.join(" ")));
 const dom=new JSDOM('<div id="root"></div>',{runScripts:"outside-only",pretendToBeVisual:true,url:"https://sally.invalid/",virtualConsole:vc});const w=dom.window,d=w.document;
 const opened=[],talks={},stops=[],links=[],spoken=[],shown=[];let brought="";

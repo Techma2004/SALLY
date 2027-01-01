@@ -2,11 +2,14 @@
   {
     "version": "0.8.1",
     "added": [
-      "Voice has its own page now, so the new voice is easy to find: choose Supertonic or your phone's voice under Voice, in Settings.",
+      "Voice has its own page now: choose Supertonic or your phone's voice under Voice, in Settings.",
+      "Leaving Sally, or turning the screen off, no longer cuts off the voice download, an update download, an answer being written or reading aloud. A notification shows what she's doing, with Pause for the voice and Stop for reading.",
       "What's new in Settings has a button that opens the page a new thing is on."
     ],
-    "fixed": [],
-    "untried": "Tried with stand-ins on a computer, not yet on a phone."
+    "fixed": [
+      "The voice download goes on from where it stopped after a dropped line or a closed app, instead of starting that part again. See it under Voice, in Settings."
+    ],
+    "untried": "Tried with stand-ins on a computer, not yet on a phone. Some phones' battery savers may still close Sally."
   },
   {
     "version": "0.8.0",

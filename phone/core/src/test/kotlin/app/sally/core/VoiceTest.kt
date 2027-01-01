@@ -18,13 +18,33 @@ import kotlin.test.assertTrue
 class VoiceTest {
     private val served = mutableMapOf<String, ByteArray>()
     private val asked = mutableListOf<String>()
+    private val ranges = mutableListOf<String?>()
+    /** How many of the next answers break off half way. */
+    private var drops = 0
+    private var resumes = true
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { call ->
             val path = call.requestURI.path.trim('/')
             asked += path
-            val bytes = served[path]
-            call.sendResponseHeaders(if (bytes == null) 404 else 200, bytes?.size?.toLong() ?: -1)
-            call.responseBody.use { out -> bytes?.let(out::write) }
+            val range = call.requestHeaders.getFirst("Range")
+            ranges += range
+            val all = served[path]
+            val from = range?.takeIf { resumes && all != null }?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
+            if (from != null) call.responseHeaders.add("Content-Range", "bytes $from-${all!!.size - 1}/${all.size}")
+            val bytes = from?.let { all!!.copyOfRange(it, all.size) } ?: all
+            call.sendResponseHeaders(if (bytes == null) 404 else if (from != null) 206 else 200, bytes?.size?.toLong() ?: -1)
+            runCatching {
+                call.responseBody.use { out ->
+                    if (bytes != null && drops > 0) {
+                        drops--
+                        out.write(bytes, 0, bytes.size / 2)
+                        out.flush()
+                    } else {
+                        bytes?.let(out::write)
+                    }
+                }
+            }
+            call.close()
         }
         start()
     }
@@ -44,7 +64,67 @@ class VoiceTest {
         VoiceFile("words.json", words.size.toLong(), git(words)),
     )
 
-    private fun pack() = VoicePack(File(folder, "voice"), "http://127.0.0.1:${server.address.port}", files)
+    private fun pack() = VoicePack(File(folder, "voice"), "http://127.0.0.1:${server.address.port}", files, listOf(10L, 10L))
+
+    /** A model large enough to break off in the middle. */
+    private val large = ByteArray(300_000) { (it % 251).toByte() }
+
+    private fun largePack() = VoicePack(
+        File(folder, "voice"), "http://127.0.0.1:${server.address.port}",
+        listOf(VoiceFile("onnx/large.onnx", large.size.toLong(), sha256(large))), listOf(10L, 10L),
+    ).also { served["onnx/large.onnx"] = large }
+
+    @Test
+    fun `a dropped line is picked up where it stopped`() {
+        val pack = largePack()
+        drops = 2
+        pack.get()
+        assertTrue(pack.ready, pack.now().toString())
+        assertContentEquals(large, File(pack.where, "onnx/large.onnx").readBytes())
+        assertNull(ranges.first())
+        assertTrue(ranges.drop(1).all { it != null && it != "bytes=0-" }, ranges.toString())
+    }
+
+    @Test
+    fun `after a closed app only the rest is fetched`() {
+        val pack = largePack()
+        File(pack.where, "onnx").mkdirs()
+        File(pack.where, "onnx/large.onnx.part").writeBytes(large.copyOf(100_000))
+        assertEquals("paused", pack.now().getString("state"))
+        assertEquals(100_000L, pack.now().getLong("had"))
+        pack.get()
+        assertTrue(pack.ready)
+        assertEquals(listOf<String?>("bytes=100000-"), ranges)
+        assertContentEquals(large, File(pack.where, "onnx/large.onnx").readBytes())
+    }
+
+    @Test
+    fun `a server that can't go on from the middle starts the file over`() {
+        val pack = largePack()
+        File(pack.where, "onnx").mkdirs()
+        File(pack.where, "onnx/large.onnx.part").writeBytes(large.copyOf(100_000))
+        resumes = false
+        pack.get()
+        assertTrue(pack.ready)
+        assertContentEquals(large, File(pack.where, "onnx/large.onnx").readBytes())
+    }
+
+    @Test
+    fun `when the line stays down, what arrived is kept and it may go on by itself`() {
+        val pack = largePack()
+        served.clear()
+        File(pack.where, "onnx").mkdirs()
+        File(pack.where, "onnx/large.onnx.part").writeBytes(large.copyOf(100_000))
+        resumes = false
+        pack.get()
+        assertEquals("failed", pack.now().getString("state"))
+        assertEquals(100_000L, pack.now().getLong("had"))
+        assertTrue(pack.unfinished)
+        assertEquals(3, ranges.size)
+        pack.remove()
+        assertFalse(pack.unfinished)
+        assertEquals("none", pack.now().getString("state"))
+    }
 
     private fun offer() {
         served["onnx/model.onnx"] = model

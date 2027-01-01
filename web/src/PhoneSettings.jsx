@@ -58,6 +58,8 @@ function VoiceChoice({ ask, onError }) {
   }
   const size = `${Math.round(now.size / 1_000_000)} MB`;
   const share = Math.min(1, now.had / now.size);
+  const left = `${Math.max(1, Math.round((now.size - now.had) / 1_000_000))} MB`;
+  const started = now.had > 0;
   const licence = async () => {
     const yes = await ask({ title: "Open this address?", text: LICENCE, action: "Open it" });
     if (yes) PHONE.open(LICENCE);
@@ -81,10 +83,11 @@ function VoiceChoice({ ask, onError }) {
         <>
           <p className="muted">
             Supertonic runs on your phone, so the words it reads don&rsquo;t leave it. It&rsquo;s a {size} download,
-            best on Wi-Fi. Until it&rsquo;s here, your phone&rsquo;s own voice reads. Its licence (OpenRAIL-M) forbids
-            some uses, such as passing its voice off as a real person.
+            best on Wi-Fi. You can leave Sally while it downloads, and a notification shows how far it is. Until
+            it&rsquo;s here, your phone&rsquo;s own voice reads. Its licence (OpenRAIL-M) forbids some uses, such
+            as passing its voice off as a real person.
           </p>
-          {now.state === "downloading" && (
+          {(now.state === "downloading" || started) && (
             <div className="download" role="progressbar" aria-label="Download" aria-valuenow={Math.round(share * 100)}>
               <span aria-hidden="true">
                 <i style={{ transform: `scaleX(${share})` }} />
@@ -95,9 +98,14 @@ function VoiceChoice({ ask, onError }) {
           {now.problem && <p className="problem" role="alert">{now.problem}</p>}
           <div className="actions">
             {now.state === "downloading" ? (
-              <button className="secondary" onClick={() => call("/speech", undefined, "DELETE")}>Stop</button>
+              <button className="secondary" onClick={() => call("/speech", undefined, "DELETE")}>Pause</button>
             ) : (
-              <button className="primary" onClick={() => call("/speech/download", {}, "POST")}>Download, {size}</button>
+              <button className="primary" onClick={() => call("/speech/download", {}, "POST")}>
+                {started ? `Continue, ${left} left` : `Download, ${size}`}
+              </button>
+            )}
+            {now.state !== "downloading" && started && (
+              <button className="quiet" onClick={() => call("/speech", undefined, "DELETE")}>Delete what&rsquo;s here</button>
             )}
             <button className="quiet" onClick={licence}>Read its licence</button>
           </div>

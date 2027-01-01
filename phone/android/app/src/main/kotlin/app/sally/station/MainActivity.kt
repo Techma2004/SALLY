@@ -9,6 +9,9 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -128,8 +131,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        // Reading aloud carries on. A voice chat ends itself, and with it the reading.
         visible = false
-        hushNow()
         super.onStop()
     }
 
@@ -138,6 +141,7 @@ class MainActivity : Activity() {
         calls.shutdown()
         supertonic.close()
         voice?.shutdown()
+        readingOver()
         web.destroy()
         super.onDestroy()
     }
@@ -158,6 +162,8 @@ class MainActivity : Activity() {
     private var heard = 0
 
     private fun listenFor(id: Int) {
+        // The microphone mustn't hear Sally herself.
+        hushNow()
         heard = id
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -172,13 +178,44 @@ class MainActivity : Activity() {
     /** The downloaded voice, once you've chosen it. */
     private val supertonic by lazy { Speaking(app.voice) }
 
+    private val focus by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            // A call, or another app that takes over the sound, stops the reading.
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) runOnUiThread { hushNow() }
+            }
+            .build()
+    }
+
+    private fun readingStarts() {
+        getSystemService(AudioManager::class.java).requestAudioFocus(focus)
+        app.set(Work.READING, true)
+    }
+
+    private fun readingOver() {
+        app.set(Work.READING, false)
+        getSystemService(AudioManager::class.java).abandonAudioFocusRequest(focus)
+    }
+
+    private fun spoke() = runOnUiThread {
+        readingOver()
+        run("window.sallySpoke?.()")
+    }
+
+    /** The Stop button on the notification. */
+    fun stopReading() = runOnUiThread { hushNow() }
+
     private fun readOut(text: String) {
+        readingStarts()
         val speaker = app.phone.speaker() ?: return readWithPhone(text)
         toRead = null
         voice?.stop()
         supertonic.say(
             text, speaker,
-            done = { run("window.sallySpoke?.()") },
+            done = { spoke() },
             failed = {
                 runOnUiThread {
                     Toast.makeText(this, "Supertonic couldn't speak, so your phone's voice reads it.", Toast.LENGTH_LONG).show()
@@ -200,9 +237,9 @@ class MainActivity : Activity() {
                     voice?.setOnUtteranceProgressListener(
                         object : UtteranceProgressListener() {
                             override fun onStart(id: String?) = Unit
-                            override fun onDone(id: String?) { if (id == LAST) run("window.sallySpoke?.()") }
+                            override fun onDone(id: String?) { if (id == LAST) spoke() }
                             @Deprecated("The form every Android version calls")
-                            override fun onError(id: String?) = run("window.sallySpoke?.()")
+                            override fun onError(id: String?) { spoke() }
                         },
                     )
                     sayNow()
@@ -210,7 +247,7 @@ class MainActivity : Activity() {
                     voice = null
                     toRead = null
                     Toast.makeText(this, "This phone has no voice for reading aloud.", Toast.LENGTH_LONG).show()
-                    run("window.sallySpoke?.()")
+                    spoke()
                 }
             }
         }
@@ -232,6 +269,7 @@ class MainActivity : Activity() {
         supertonic.stop()
         toRead = null
         voice?.stop()
+        readingOver()
         if (::web.isInitialized) run("window.sallySpoke?.()")
     }
 
@@ -393,6 +431,8 @@ class MainActivity : Activity() {
         fun talk(id: Int, body: String) {
             val stop = AtomicBoolean()
             talks[id] = stop
+            // The answer carries on if you leave Sally or the screen turns off.
+            app.hold(Work.ANSWER)
             // Its own thread: an answer can take a while, and the rest goes on.
             Thread({
                 // Words often come faster than the screen can draw, so a few go together.
@@ -421,6 +461,7 @@ class MainActivity : Activity() {
                 talks.remove(id)
                 answer(id, problem?.status ?: 200, problem?.body?.toString() ?: "{}")
                 app.wake()
+                app.releaseSoon(Work.ANSWER)
             }, "talk").start()
         }
 

@@ -2,6 +2,7 @@ package app.sally.core
 
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,11 +21,16 @@ class VoicePack(
     private val folder: File,
     private val home: String = HOME,
     private val files: List<VoiceFile> = FILES,
+    /** Waits between tries when the line drops, in milliseconds. */
+    private val waits: List<Long> = WAITS,
 ) {
     private var had = 0L
     private var busy = false
     private var stop = false
     private var problem: String? = null
+
+    /** Told when the download starts, moves on and ends. */
+    @Volatile var watch: () -> Unit = {}
 
     val size = files.sumOf { it.size }
 
@@ -34,52 +40,91 @@ class VoicePack(
 
     val where: File get() = folder
 
-    @Synchronized
-    fun now(): JSONObject = json(
-        "state" to if (busy) "downloading" else if (ready) "ready" else if (problem != null) "failed" else "none",
-        "size" to size, "had" to had, "problem" to problem,
-    )
+    /** A download you asked for hasn't finished and wasn't paused, so it can go on by itself. */
+    val unfinished: Boolean get() = File(folder, WANTED).isFile && !ready
 
-    /** Starts the download and returns at once. now() says how far it is. */
+    @Synchronized
+    fun now(): JSONObject {
+        val got = if (busy) had else kept()
+        val state = when {
+            busy -> "downloading"
+            ready -> "ready"
+            problem != null -> "failed"
+            got > 0 -> "paused"
+            else -> "none"
+        }
+        return json("state" to state, "size" to size, "had" to got, "problem" to problem)
+    }
+
+    /** What's on the phone already: whole files, and the start of the next. */
+    private fun kept() = files.sumOf { file ->
+        val whole = File(folder, file.path)
+        if (whole.length() == file.size) file.size else part(file).length().coerceAtMost(file.size)
+    }
+
+    private fun part(file: VoiceFile) = File(folder, file.path + ".part")
+
+    /** Starts the download, or goes on with it, and returns at once. now() says how far it is. */
     fun download(): JSONObject {
         synchronized(this) {
             if (busy || ready) return now()
             busy = true
             stop = false
             problem = null
-            had = 0
+            had = kept()
         }
+        watch()
         thread(name = "voice") { get() }
         return now()
     }
 
-    /** Fetches what's missing. A file that already arrived whole is kept. */
+    /** Fetches what's missing. What already arrived is kept, also the start of a file. */
     fun get() {
         var why: String? = null
+        var again = false
         try {
+            synchronized(this) { busy = true }
+            folder.mkdirs()
+            File(folder, WANTED).writeText("yes")
             File(folder, DONE).delete()
-            for (file in files) fetch(file)
+            var before = 0L
+            for (file in files) {
+                fetch(file, before)
+                before += file.size
+            }
             File(folder, DONE).writeText("ok")
         } catch (error: Stopped) {
             why = null
         } catch (error: Damaged) {
-            why = "A file arrived damaged, so it was thrown away. Try again."
+            why = "A part arrived damaged, so it was thrown away. Tap Continue to fetch it again."
         } catch (error: IOException) {
-            why = "The download stopped. Check your connection and the free space, then try again."
+            why = "The download stopped. Check your connection and the free space, then tap Continue. It goes on from where it stopped."
+            again = true
         } catch (error: Exception) {
             why = "The download didn't work. Try again."
         } finally {
+            // Only a dropped line or a closed app starts it again by itself.
+            if (!again) File(folder, WANTED).delete()
             synchronized(this) {
                 busy = false
+                stop = false
                 problem = why
             }
+            watch()
         }
     }
 
+    /** Stops the download and keeps what arrived. */
+    @Synchronized
+    fun pause() {
+        if (busy) stop = true
+    }
+
+    /** While downloading, this pauses. Otherwise it deletes the voice. */
     @Synchronized
     fun remove(): JSONObject {
         if (busy) {
-            stop = true
+            pause()
             return now()
         }
         folder.deleteRecursively()
@@ -88,45 +133,95 @@ class VoicePack(
         return now()
     }
 
-    private fun fetch(file: VoiceFile) {
-        val target = File(folder, file.path)
-        if (target.length() == file.size && matches(target, file)) {
-            synchronized(this) { had += file.size }
-            return
+    /** One file, trying again after a dropped line for as long as the waits last. */
+    private fun fetch(file: VoiceFile, before: Long) {
+        var failed = 0
+        while (true) {
+            val start = part(file).length()
+            try {
+                return attempt(file, before)
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Damaged) {
+                throw error
+            } catch (error: IOException) {
+                // Any new bytes mean the line works, so the patience starts over.
+                if (part(file).length() > start) failed = 0
+                rest(waits.getOrNull(failed++) ?: throw error)
+            }
         }
+    }
+
+    private fun rest(milliseconds: Long) {
+        var left = milliseconds
+        while (left > 0) {
+            if (synchronized(this) { stop }) throw Stopped()
+            Thread.sleep(minOf(left, 200L))
+            left -= 200
+        }
+    }
+
+    private fun attempt(file: VoiceFile, before: Long) {
+        if (synchronized(this) { stop }) throw Stopped()
+        val target = File(folder, file.path)
+        if (target.length() == file.size && matches(target, file)) return at(before + file.size)
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
+        val part = part(file)
+        if (part.length() > file.size) part.delete()
+        if (part.length() < file.size) receive(file, part, before)
+        if (!matches(part, file)) {
+            part.delete()
+            throw Damaged()
+        }
+        target.delete()
+        if (!part.renameTo(target)) throw IOException("rename")
+        at(before + file.size)
+    }
+
+    /** Adds to [part] from where it ends, or starts it over if the server can't do that. */
+    private fun receive(file: VoiceFile, part: File, before: Long) {
+        val from = part.length()
         val line = URL("${file.from ?: home}/${file.path}").openConnection() as HttpURLConnection
         try {
             line.connectTimeout = 15_000
             line.readTimeout = 30_000
             line.setRequestProperty("User-Agent", "Sally")
-            if (line.responseCode != 200) throw IOException("answer ${line.responseCode}")
-            var count = 0L
-            line.inputStream.use { from ->
-                part.outputStream().use { to ->
+            if (from > 0) line.setRequestProperty("Range", "bytes=$from-")
+            val code = line.responseCode
+            val resumed = from > 0 && code == 206 && line.getHeaderField("Content-Range")?.startsWith("bytes $from-") == true
+            if (!resumed && code != 200) {
+                if (code == 206 || code == 416) part.delete()
+                throw IOException("answer $code")
+            }
+            var count = if (resumed) from else 0L
+            at(before + count)
+            line.inputStream.use { input ->
+                FileOutputStream(part, resumed).use { out ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        val read = from.read(buffer)
+                        val read = input.read(buffer)
                         if (read < 0) break
                         if (synchronized(this) { stop }) throw Stopped()
                         count += read
                         // More than was promised can't be the right file.
-                        if (count > file.size) throw Damaged()
-                        to.write(buffer, 0, read)
-                        synchronized(this) { had += read }
+                        if (count > file.size) {
+                            part.delete()
+                            throw Damaged()
+                        }
+                        out.write(buffer, 0, read)
+                        at(before + count)
                     }
                 }
             }
             if (count < file.size) throw IOException("short")
-            if (!matches(part, file)) throw Damaged()
-            target.delete()
-            if (!part.renameTo(target)) throw IOException("rename")
         } finally {
-            part.delete()
             line.disconnect()
-            if (synchronized(this) { stop }) folder.deleteRecursively()
         }
+    }
+
+    private fun at(bytes: Long) {
+        synchronized(this) { had = bytes }
+        watch()
     }
 
     /** A 64-letter fingerprint is the file's SHA-256. A 40-letter one is Git's own, used for the small files. */
@@ -150,6 +245,10 @@ class VoicePack(
 
     companion object {
         private const val DONE = "checked"
+        private const val WANTED = "wanted"
+
+        // About eight minutes without a single new byte before giving up.
+        private val WAITS = listOf(2_000L, 4_000L, 8_000L, 16_000L) + List(15) { 30_000L }
 
         // Supertone's own Supertonic 3, held at one version.
         private const val HOME = "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323"

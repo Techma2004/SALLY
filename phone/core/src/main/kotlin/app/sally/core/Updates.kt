@@ -41,6 +41,9 @@ class Updates(
 
     private data class Mirror(val name: String, val address: String)
 
+    /** Told when a download starts, moves on and ends. */
+    @Volatile var watch: () -> Unit = {}
+
     private var state = "idle"
     private var found: Found? = null
     private var had = 0L
@@ -208,6 +211,7 @@ class Updates(
             if (state == "downloading" || state == "ready") return now()
             (found ?: throw Problem("Check for updates first.")).also { state = "downloading"; problem = null; had = 0 }
         }
+        watch()
         Thread({ get(wanted) }, "update").start()
         return now()
     }
@@ -266,6 +270,7 @@ class Updates(
                     if (count < 0) break
                     out.write(buffer, 0, count)
                     synchronized(this) { had += count }
+                    watch()
                     // More than was promised can't be the right file.
                     if (had > wanted.size) break
                 }
@@ -285,11 +290,14 @@ class Updates(
 
     private fun busy() = synchronized(this) { state == "downloading" }
 
-    private fun set(next: String, why: String? = null): JSONObject = synchronized(this) {
-        state = next
-        problem = why
-        word = null
-        now()
+    private fun set(next: String, why: String? = null): JSONObject {
+        synchronized(this) {
+            state = next
+            problem = why
+            word = null
+        }
+        watch()
+        return now()
     }
 
     private fun hash(file: File): String {
