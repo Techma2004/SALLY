@@ -28,14 +28,15 @@ def sound(path):
     return numpy.interp(wanted, numpy.arange(len(samples)), samples).astype(numpy.float32)
 
 
-folder = pathlib.Path(sys.argv[1])
-print((folder / "times.txt").read_text())
-model = WhisperModel("base.en", compute_type="int8")
-worst = 1.0
-for sample in sorted(folder.glob("sample-*.wav")):
-    heard = " ".join(part.text for part in model.transcribe(sound(sample))[0]).strip()
-    got = words(heard)
-    share = sum(word in got for word in words(SAID)) / len(words(SAID))
-    worst = min(worst, share)
-    print(f"{sample.stem}: {share:.0%} of the words. Heard: {heard}")
-sys.exit(0 if worst >= 0.8 else f"Too many words were lost: {worst:.0%}")
+if __name__ == "__main__":
+    folder = pathlib.Path(sys.argv[1])
+    print((folder / "times.txt").read_text())
+    model = WhisperModel("base.en", compute_type="int8")
+    worst = 1.0
+    for sample in sorted(folder.glob("sample-*.wav")):
+        heard = " ".join(part.text for part in model.transcribe(sound(sample))[0]).strip()
+        got = words(heard)
+        share = sum(word in got for word in words(SAID)) / len(words(SAID))
+        worst = min(worst, share)
+        print(f"{sample.stem}: {share:.0%} of the words. Heard: {heard}")
+    sys.exit(0 if worst >= 0.8 else f"Too many words were lost: {worst:.0%}")
