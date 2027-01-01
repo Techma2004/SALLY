@@ -27,7 +27,7 @@ from core.gateway.gateway import Gateway
 from core.gateway.security import enforce_rate_limit, require_local_or_api_key
 from core.gateway.whatsapp import WhatsAppGateway
 from core.tasks import (
-    PracticeWorker,
+    NotOpenError,
     Task,
     TaskLimitError,
     TaskManager,
@@ -35,6 +35,7 @@ from core.tasks import (
     task_goals,
 )
 from core.tasks.parse import MAX_GOAL_CHARS, MAX_GOALS
+from core.workers import Links, WorkerTrouble, named_worker, permission, without_name
 
 _PROTECTED = [Depends(require_local_or_api_key), Depends(enforce_rate_limit)]
 
@@ -45,10 +46,11 @@ WEB_DIST = ROOT / "web" / "dist"
 gateway = Gateway()
 whatsapp_gateway = WhatsAppGateway(gateway)
 WEB_PORT = settings.server.port
+# Where Mika and Hermes are, and their keys.
+links = Links(gateway.coordinator.memory.store.db_path.with_name("workers.json"))
 task_manager = TaskManager(
     TaskStore(gateway.coordinator.memory.store.db_path),
-    [PracticeWorker()],
-    slots=settings.agent.max_subagents,
+    links,
 )
 
 
@@ -133,8 +135,25 @@ class ChatResponse(BaseModel):
 class TaskRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=MAX_GOAL_CHARS)
     user_id: str = "web"
-    worker: str = "practice"
+    worker: str
     channel: str = MAIN
+
+
+class DecideRequest(BaseModel):
+    ask_id: str
+    allow: bool
+    user_id: str = "web"
+
+
+class AnswerRequest(BaseModel):
+    ask_id: str
+    text: str = Field(min_length=1, max_length=2_000)
+    user_id: str = "web"
+
+
+class LinkRequest(BaseModel):
+    address: str = Field(default="", max_length=2_000)
+    key: str = Field(max_length=8_000)
 
 
 class ChannelRequest(BaseModel):
@@ -233,16 +252,15 @@ def _message_dict(message, marks=(None, None)) -> dict[str, object]:
 
 
 def _task_dict(task: Task, channel: str = MAIN) -> dict[str, object]:
-    worker = task_manager.workers.get(task.worker)
+    ask = task_manager.ask(task)
 
     return {
         "channel": channel,
-        # How many steps there will be, when the worker knows.
-        "total": getattr(worker, "steps", None),
+        "ask": ask.shown() if ask else None,
         "id": task.id,
         "goal": task.goal,
         "worker": task.worker,
-        "worker_label": worker.label if worker else task.worker,
+        "worker_label": task_manager.label(task.worker),
         "state": task.state.value,
         "result": task.result,
         "error": task.error,
@@ -278,24 +296,50 @@ def _start_from_chat(
 ) -> tuple[str, int]:
     """Start the goals of a "/task" message. Returns (answer, message id)."""
     memory = gateway.coordinator.memory
+    ready = {name for name, link in links.about().items() if link["connected"]}
+    jobs = [(named_worker(goal, ready), without_name(goal) or goal) for goal in goals]
+    missing = {name for name, _ in jobs if name not in ready} - {None}
 
     if not goals:
         answer = "What should I work on? Write it after /task, one job per line."
     elif len(goals) > MAX_GOALS:
         answer = f"I can start up to {MAX_GOALS} jobs from one message."
-        goals = []
-    elif len(goals) == 1:
-        answer = "Started. You can keep chatting while it runs."
+        jobs = []
+    elif not ready and not missing:
+        answer = (
+            "Nobody can do a job yet. Connect Mika or Hermes under Workers, then send this again."
+        )
+        jobs = []
+    elif missing:
+        names = " and ".join(sorted(task_manager.label(name) for name in missing))
+        answer = (
+            f"{names} {'is' if len(missing) == 1 else 'are'}n't connected, so I started nothing. "
+            "Connect under Workers, then send this again."
+        )
+        jobs = []
     else:
-        answer = f"Started {len(goals)} jobs. You can keep chatting while they run."
+        names = {name: task_manager.label(name) for name, _ in jobs}
+        asks = sum(
+            permission(goal, names[name]) is not None
+            for name, goal in jobs
+        )
+        who = " and ".join(sorted(names.values()))
+        if asks:
+            what = "this" if len(jobs) == 1 else f"{asks} of {len(jobs)} jobs"
+            answer = f"I need your yes for {what} before {who} can start."
+        elif len(jobs) == 1:
+            answer = f"{who} has it. You can keep chatting while it runs."
+        else:
+            answer = f"{who} got {len(jobs)} jobs. You can keep chatting while they run."
 
     message = memory.add_conversation_message(
         conversation_id, role="assistant", content=answer
     )
 
-    for goal in goals:
+    for name, goal in jobs:
         task_manager.start(
             goal,
+            worker=name,
             user_id=user_id,
             conversation_id=conversation_id,
             message_id=message.id,
@@ -811,6 +855,93 @@ def stop_task(
     task_manager.stop(task_id)
 
     return _task_dict(task_manager.store.get(task_id, owner))
+
+
+def _own_task(task_id: str, user_id: str) -> str:
+    if task_manager.store.get(task_id, _user_id(user_id)) is None:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    return task_id
+
+
+@app.post("/tasks/{task_id}/decide", dependencies=_PROTECTED)
+def decide_task(task_id: str, payload: DecideRequest) -> dict[str, bool]:
+    """Your yes or no to the question you saw."""
+    try:
+        task_manager.decide(
+            _own_task(task_id, payload.user_id), payload.ask_id, payload.allow
+        )
+    except NotOpenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/tasks/{task_id}/answer", dependencies=_PROTECTED)
+def answer_task(task_id: str, payload: AnswerRequest) -> dict[str, bool]:
+    try:
+        task_manager.answer(
+            _own_task(task_id, payload.user_id), payload.ask_id, payload.text
+        )
+    except NotOpenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/tasks/check", dependencies=_PROTECTED)
+def check_tasks() -> dict[str, bool]:
+    """Look at every open job again now."""
+    task_manager.look_again()
+    return {"ok": True}
+
+
+@app.get("/workers", dependencies=_PROTECTED)
+def list_workers() -> dict[str, dict[str, object]]:
+    """Which outside workers are connected. Never their keys."""
+    return links.about()
+
+
+def _known_link(name: str) -> str:
+    if name not in links.about():
+        raise HTTPException(status_code=404, detail="SALLY doesn't know that worker.")
+    return name
+
+
+@app.put("/workers/{name}", dependencies=_PROTECTED)
+def connect_worker(name: str, payload: LinkRequest) -> dict[str, object]:
+    """Tests the address and key, and saves them only if they work."""
+    _known_link(name)
+    try:
+        found = links.connect(name, payload.address, payload.key)
+    except WorkerTrouble as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    task_manager.look_again(new_key=name)
+    return {"found": found, "workers": links.about()}
+
+
+@app.post("/workers/{name}/test", dependencies=_PROTECTED)
+def test_worker(name: str) -> dict[str, object]:
+    link = links.get(_known_link(name))
+    if link is None:
+        raise HTTPException(status_code=400, detail="It isn't connected yet.")
+    try:
+        found = link.check()
+    except WorkerTrouble as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    task_manager.look_again(new_key=name)
+    return {"found": found, "workers": links.about()}
+
+
+@app.delete("/workers/{name}", dependencies=_PROTECTED)
+def disconnect_worker(name: str) -> dict[str, object]:
+    if task_manager.busy_with(_known_link(name)):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{task_manager.label(name)} still works on a job. Stop it, or wait for it "
+            "to end.",
+        )
+    links.disconnect(name)
+    return {"workers": links.about()}
 
 
 def _note_dict(note, *, full: bool = False) -> dict[str, object]:

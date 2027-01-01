@@ -9,7 +9,8 @@ from core.chats import MAIN, ChannelStore
 from core.gateway import web
 from core.gateway.gateway import Gateway
 from core.memory import MemoryManager, MemoryStore
-from core.tasks import PracticeWorker, TaskManager, TaskStore
+from core.tasks import TaskManager, TaskStore
+from standins import Connected, Working
 
 
 class EchoCoordinator:
@@ -48,9 +49,9 @@ def open_sally(tmp_path, monkeypatch):
         coordinator = EchoCoordinator(memory)
         web._channel_store.cache_clear()
         monkeypatch.setattr(web, "gateway", Gateway(coordinator=coordinator))
-        monkeypatch.setattr(
-            web, "task_manager", TaskManager(TaskStore(path), [PracticeWorker(3, 0.01)])
-        )
+        links = Connected(mika=Working())
+        monkeypatch.setattr(web, "links", links)
+        monkeypatch.setattr(web, "task_manager", TaskManager(TaskStore(path), links))
         client = TestClient(web.app, client=("127.0.0.1", 5000))
         client.coordinator = coordinator
         return client
@@ -192,16 +193,15 @@ def test_deleting_a_channel_keeps_its_chats_and_jobs(open_sally):
     client = open_sally()
     channel = client.post("/channels", json={"name": "Lab"}).json()["id"]
     chat = say(client, "In the lab", channel=channel)["conversation_id"]
-    say(client, "/task Count", conversation_id=chat)
-    client.post("/tasks", json={"goal": "Alone", "channel": channel})
+    say(client, "/task Find a train", conversation_id=chat)
+    client.post("/tasks", json={"goal": "Alone", "worker": "mika", "channel": channel})
     client.put(f"/channels/{channel}/draft", json={"text": "Hm"})
 
     tasks = client.get("/tasks").json()["tasks"]
     assert {task["goal"]: task["channel"] for task in tasks} == {
         "Alone": channel,
-        "Count": channel,
+        "Find a train": channel,
     }
-    assert tasks[0]["total"] == 3
 
     assert client.delete(f"/channels/{channel}").status_code == 200
     assert chats(client)[chat]["channel"] == MAIN
@@ -235,7 +235,7 @@ def test_one_person_cannot_touch_anothers_things(open_sally):
     assert client.put(f"/channels/{mine}/draft", json={"text": "x", **other}).status_code == 404
     assert client.patch(f"/messages/{answer}", json={"reaction": "👍", **other}).status_code == 404
     assert client.patch(f"/conversations/{chat}", json={"pinned": True, **other}).status_code == 404
-    assert client.post("/tasks", json={"goal": "x", "channel": mine, **other}).status_code == 404
+    assert client.post("/tasks", json={"goal": "x", "worker": "mika", "channel": mine, **other}).status_code == 404
 
 
 def test_names_drafts_and_reactions_are_checked(open_sally):

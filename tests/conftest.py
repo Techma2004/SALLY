@@ -45,3 +45,11 @@ def _fresh_request_limit():
     from core.gateway.security import rate_limiter
 
     rate_limiter._hits.clear()
+
+
+@pytest.fixture(autouse=True)
+def _test_client_is_this_pc(monkeypatch):
+    """Starlette's test client calls SALLY "testserver"."""
+    from core.gateway import security
+
+    monkeypatch.setattr(security, "_OWN_NAMES", security._OWN_NAMES | {"testserver"})

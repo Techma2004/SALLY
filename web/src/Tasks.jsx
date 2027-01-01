@@ -157,8 +157,9 @@ function Question({ task, onAnswer }) {
 
 /**
  * Something a job waits for. "start" asks before a job that can't be taken
- * back, "question" passes on what the worker asks, and "phone" is a step only
- * you can do on the phone, so it has no button that says yes.
+ * back, and "approve" before one step of it. "question" passes on what the
+ * worker asks, and "phone" is a step only you can do over there, so it has no
+ * button that says yes.
  */
 export function PermissionCard({ task, onDecide, onAnswer }) {
   const { ask } = task;
@@ -179,7 +180,7 @@ export function PermissionCard({ task, onDecide, onAnswer }) {
           </button>
         </div>
       )}
-      {kind === "start" && (
+      {(kind === "start" || kind === "approve") && (
         <div className="actions">
           <button className="primary" onClick={() => onDecide(task, true)}>
             Allow once
@@ -226,7 +227,7 @@ function Step({ text }) {
 /** A job that hasn't started is refused, not stopped. */
 const canStop = ({ state, ask }) =>
   ["queued", "running", "unknown"].includes(state) ||
-  (state === "asking" && ["question", "phone"].includes(ask?.kind));
+  (state === "asking" && ask && ask.kind !== "start");
 
 const latest = (task) =>
   short(task.error || task.result) ||
@@ -673,20 +674,23 @@ export function TasksPage({
 }
 
 /** Start jobs without the chat: one per line, and who should do them. */
-export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarted, onConnect }) {
+export function NewTaskSheet({ open, onClose, userId, channel, workers, asked, onConnect, onStarted }) {
   const [chosen, setChosen] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (open) setChosen(asked || "");
+  }, [open]);
+
   const goals = text.split("\n").map((line) => line.trim()).filter(Boolean);
   const tooMany = goals.length > MAX_JOBS;
   const worker = workers.find((one) => one.id === chosen && one.ready)?.id || usual(workers);
-  const nobody = !workers.some((one) => one.ready);
 
   const start = async (event) => {
     event.preventDefault();
-    if (busy || nobody || !goals.length || tooMany) return;
+    if (busy || !worker || !goals.length || tooMany) return;
     setBusy(true);
     setError("");
 
@@ -755,12 +759,13 @@ export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarte
         )}
 
         <div className="actions">
-          <button className="primary" disabled={busy || nobody || !goals.length || tooMany}>
-            {goals.length > 1 ? `Start ${goals.length} jobs` : "Start the job"}
-          </button>
-          {nobody && onConnect && (
-            <button type="button" className="secondary" onClick={onConnect}>
-              Connect Mika
+          {worker ? (
+            <button className="primary" disabled={busy || !goals.length || tooMany}>
+              {goals.length > 1 ? `Start ${goals.length} jobs` : "Start the job"}
+            </button>
+          ) : (
+            <button className="primary" type="button" onClick={onConnect}>
+              {PHONE ? "Connect Mika" : "Connect a worker first"}
             </button>
           )}
         </div>

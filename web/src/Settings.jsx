@@ -186,7 +186,7 @@ function useSettings({ open, ask, onError }) {
   const restart = async () => {
     const yes = await ask({
       title: "Restart Sally now?",
-      text: "This page reloads by itself when she's back. Unfinished practice jobs carry on.",
+      text: "This page reloads by itself when she's back. Mika and Hermes go on with their jobs.",
       action: "Restart",
       keep: "Not now",
     });

@@ -1,11 +1,12 @@
-import { Cable, Laptop, Plus, Smartphone, Waypoints } from "lucide-react";
+import { Cable, Laptop, Plus, Smartphone } from "lucide-react";
 import { isActive } from "./Tasks.jsx";
 import { Page } from "./ui.jsx";
 import { when } from "./lib.js";
 
-const ICONS = { practice: Waypoints, mika: Smartphone, hermes: Laptop };
+const ICONS = { mika: Smartphone, hermes: Laptop };
 
-export function WorkersPage({ workers, tasks, onNew, onOpen, onConnect }) {
+/** `canConnect`: the workers that can be connected from here. */
+export function WorkersPage({ workers, tasks, onNew, onOpen, onConnect, canConnect }) {
   return (
     <Page title="Workers" about="Who does the jobs. Sally hands them out and keeps the record.">
       {workers.map((worker) => {
@@ -44,19 +45,19 @@ export function WorkersPage({ workers, tasks, onNew, onOpen, onConnect }) {
                     </button>
                   )}
                   <div className="actions">
-                    <button className="secondary" onClick={onNew}>
+                    <button className="secondary" onClick={() => onNew(worker.id)}>
                       <Plus size={16} aria-hidden="true" /> Give it a job
                     </button>
-                    {onConnect && worker.id === "mika" && (
-                      <button className="secondary" onClick={onConnect}>
+                    {canConnect.includes(worker.id) && (
+                      <button className="secondary" onClick={() => onConnect(worker.id)}>
                         <Cable size={16} aria-hidden="true" /> Connection
                       </button>
                     )}
                   </div>
                 </>
-              ) : onConnect && worker.id === "mika" ? (
-                <button className="primary" onClick={onConnect}>
-                  <Cable size={16} aria-hidden="true" /> Connect Mika
+              ) : canConnect.includes(worker.id) ? (
+                <button className="primary" onClick={() => onConnect(worker.id)}>
+                  <Cable size={16} aria-hidden="true" /> Connect {worker.name}
                 </button>
               ) : (
                 <p className="muted">
