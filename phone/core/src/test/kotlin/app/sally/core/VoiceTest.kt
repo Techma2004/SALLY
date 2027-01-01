@@ -190,6 +190,14 @@ class VoiceTest {
     }
 
     @Test
+    fun `titles, list numbers and short lines don't break the reading`() {
+        assertEquals(listOf("Dr. Okon is here."), Supertonic.pieces("Dr. Okon is here."))
+        assertEquals(listOf("1. Buy milk.", "2. Call home."), Supertonic.pieces("1. Buy milk\n2. Call home"))
+        val long = Supertonic.pieces("word ".repeat(100)).first()
+        assertTrue(long.endsWith("word,"), long)
+    }
+
+    @Test
     fun `you choose the voice, and the phone's own reads until Supertonic is here`() {
         offer()
         val pack = pack()
