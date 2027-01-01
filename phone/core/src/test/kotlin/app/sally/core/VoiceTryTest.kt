@@ -16,6 +16,8 @@ class VoiceTryTest {
     @Test
     fun `the downloaded voice says a few sentences`() {
         val folder = File(System.getenv("SALLY_VOICE_TRY") ?: return)
+        val compare = System.getenv("SALLY_VOICE_COMPARE")
+        if (compare != null) return compare(File(compare), folder)
         val pack = VoicePack(File(folder, "voice"))
         pack.get()
         assertTrue(pack.ready, pack.now().toString())
@@ -46,6 +48,24 @@ class VoiceTryTest {
             }
         }
         File(folder, "times.txt").writeText(times.toString())
+    }
+
+    // Looking for which of the smaller models spoils the voice.
+    private fun compare(packs: File, out: File) {
+        out.mkdirs()
+        val times = StringBuilder()
+        for (pack in packs.listFiles()!!.filter { it.isDirectory }.sorted()) {
+            Supertonic(pack, "F1").use { voice ->
+                val started = System.nanoTime()
+                val parts = Supertonic.pieces(WORDS).map { voice.say(it, steps = 8, noise = Random(7)) }
+                val took = (System.nanoTime() - started) / 1e9
+                val sound = FloatArray(parts.sumOf { it.size })
+                parts.fold(0) { at, part -> part.copyInto(sound, at); at + part.size }
+                times.appendLine("${pack.name}: made in %.1f s".format(took))
+                write(File(out, "sample-${pack.name}.wav"), sound, voice.sampleRate)
+            }
+        }
+        File(out, "times.txt").writeText(times.toString())
     }
 
     private fun write(file: File, sound: FloatArray, rate: Int) {
