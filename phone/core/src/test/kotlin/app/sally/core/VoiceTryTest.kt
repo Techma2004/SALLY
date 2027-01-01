@@ -21,21 +21,28 @@ class VoiceTryTest {
         assertTrue(pack.ready, pack.now().toString())
 
         val times = StringBuilder()
-        for (speaker in VoicePack.SPEAKERS) {
+        // Every speaker, and one of them with fewer and more steps, to weigh speed against clearness.
+        val tries = VoicePack.SPEAKERS.map { it to Supertonic.STEPS } + listOf("F1" to 4, "F1" to 8)
+        for ((speaker, steps) in tries) {
+            val loading = System.nanoTime()
             Supertonic(pack.where, speaker).use { voice ->
+                val loaded = (System.nanoTime() - loading) / 1e9
                 val started = System.nanoTime()
-                val parts = Supertonic.pieces(WORDS).map { voice.say(it, noise = Random(7)) }
+                val parts = Supertonic.pieces(WORDS).map { voice.say(it, steps = steps, noise = Random(7)) }
                 val took = (System.nanoTime() - started) / 1e9
                 val sound = FloatArray(parts.sumOf { it.size })
                 parts.fold(0) { at, part -> part.copyInto(sound, at); at + part.size }
 
                 val seconds = sound.size.toDouble() / voice.sampleRate
                 val loudness = sqrt(sound.sumOf { (it * it).toDouble() } / sound.size)
-                times.appendLine("$speaker: %.1f s of speech made in %.1f s, loudness %.3f".format(seconds, took, loudness))
+                times.appendLine(
+                    "$speaker, $steps steps: loaded in %.1f s, %.1f s of speech made in %.1f s, loudness %.3f"
+                        .format(loaded, seconds, took, loudness),
+                )
                 assertTrue(sound.all { it.isFinite() }, speaker)
                 assertTrue(seconds > 4, "$speaker spoke for $seconds s")
                 assertTrue(loudness > 0.01, "$speaker is nearly silent: $loudness")
-                write(File(folder, "sample-$speaker.wav"), sound, voice.sampleRate)
+                write(File(folder, "sample-$speaker-$steps.wav"), sound, voice.sampleRate)
             }
         }
         File(folder, "times.txt").writeText(times.toString())
