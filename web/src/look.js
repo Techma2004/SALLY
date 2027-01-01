@@ -33,6 +33,28 @@ export function useLook() {
   return [look, setLook];
 }
 
+export const ACCENTS = [
+  ["", "Blue"],
+  ["green", "Green"],
+  ["violet", "Violet"],
+  ["orange", "Orange"],
+  ["pink", "Pink"],
+];
+const ACCENT_KEY = "sally-accent";
+
+/** The colour of buttons and highlights, on top of any look. */
+export function useAccent() {
+  const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || "");
+
+  useEffect(() => {
+    localStorage.setItem(ACCENT_KEY, accent);
+    if (accent) document.documentElement.dataset.accent = accent;
+    else delete document.documentElement.dataset.accent;
+  }, [accent]);
+
+  return [accent, setAccent];
+}
+
 /** True while the condition holds, for the few things CSS can't do alone. */
 export function useMedia(query) {
   const [on, setOn] = useState(() => window.matchMedia?.(query).matches ?? false);

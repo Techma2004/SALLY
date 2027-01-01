@@ -4,7 +4,7 @@ import {
   MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Wrench,
 } from "lucide-react";
 import { api, nameOf, post } from "./lib.js";
-import { LOOKS } from "./look.js";
+import { ACCENTS, LOOKS, useAccent } from "./look.js";
 import { ConnectionsPage } from "./ConnectionsPage.jsx";
 import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
@@ -31,7 +31,7 @@ const PHONE_GROUPS = [
     ["asking", "Asking first", ShieldCheck, "Permissions: what waits for your button"],
   ]],
   ["This app", [
-    ["look", "Look and motion", Palette, "Light, dark, blue-green, animations"],
+    ["look", "Look and motion", Palette, "Light or dark, colour, animations"],
     ["updates", "App updates", Download, "Get a newer Sally and keep your data"],
     ["backup", "Backup", FileDown, "Save your chats and jobs to a file, or bring them back"],
     HELP,
@@ -246,6 +246,7 @@ export function SettingsSheet({
   const { data, draft, setDraft, note, saving, restarting, changes } = settings;
   const [query, setQuery] = useState("");
   const [deep, setDeep] = useState(false);
+  const [accent, setAccent] = useAccent();
 
   const groups = data?.groups || [];
   const group = panel.startsWith("group:")
@@ -312,6 +313,17 @@ export function SettingsSheet({
               <b />
               <b />
             </i>
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset className="accents">
+        <legend>Colour</legend>
+        {ACCENTS.map(([key, label]) => (
+          <label key={label}>
+            <input type="radio" name="accent" checked={accent === key} onChange={() => setAccent(key)} />
+            <i data-swatch={key || "blue"} aria-hidden="true" />
             <span>{label}</span>
           </label>
         ))}

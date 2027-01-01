@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Bot, CalendarCheck, ChevronDown, ChevronUp, EllipsisVertical, GraduationCap, Lightbulb, ListPlus,
-  Mic, PenLine, Plus, Square, SquarePen, X,
+  ArrowDown, ArrowUp, Bookmark, Bot, CalendarCheck, ChevronDown, ChevronUp, EllipsisVertical, GraduationCap, Headphones,
+  Lightbulb, ListPlus, Mic, PenLine, Plus, Square, SquarePen, X,
 } from "lucide-react";
 import { TOUCH, nameOf } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
@@ -10,7 +10,8 @@ import { PHONE } from "./phone.js";
 import { EmojiSheet } from "./EmojiSheet.jsx";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
 import { Loading, Mark, Split, Top } from "./ui.jsx";
-import { CAN_HEAR, after, listen } from "./voice.js";
+import { savePrompt } from "./saved.js";
+import { CAN_HEAR, CAN_READ, after, listen, readsAnswers, useReadNew, useVoiceChat } from "./voice.js";
 
 // In the app each one is a job that only looks something up, so it works without a model.
 const STARTERS = PHONE
@@ -48,7 +49,30 @@ function Thinking() {
   );
 }
 
-function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onHelp }) {
+const VOICE_SAYS = {
+  listening: "Listening",
+  waiting: "Sally is thinking",
+  speaking: "Sally is speaking",
+};
+
+function VoiceBar({ voice }) {
+  return (
+    <div className="talking enter">
+      <i aria-hidden="true" />
+      <span role="status">{VOICE_SAYS[voice.phase]}</span>
+      {voice.phase === "speaking" && (
+        <button className="secondary small" onClick={voice.skip}>
+          Skip
+        </button>
+      )}
+      <button className="secondary small" onClick={voice.end}>
+        End voice chat
+      </button>
+    </div>
+  );
+}
+
+function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onPrompts, onHelp }) {
   const live = tasks.filter(isActive).slice(0, 3);
 
   return (
@@ -99,6 +123,11 @@ function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onHelp }) {
             <ListPlus size={18} aria-hidden="true" /> Start a job that runs by itself
           </button>
         </li>
+        <li>
+          <button onClick={onPrompts}>
+            <Bookmark size={18} aria-hidden="true" /> Saved prompts
+          </button>
+        </li>
         {!jobs.model?.connected && STARTERS.map((prompt) => (
           <li key={prompt}>
             <button onClick={() => onSend(prompt)}>{prompt.replace("/task ", "")}</button>
@@ -112,7 +141,7 @@ function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onHelp }) {
   );
 }
 
-function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd }) {
+function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, above }) {
   const { message, write, replyTo, messages, busy, send, stop, inputRef } = chat;
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -192,6 +221,7 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd }) {
 
   return (
     <div className="dock">
+      {above}
       {open && (
         <ul className="slash enter" role="listbox" aria-label="Commands" ref={menuRef}>
           {items.map((command, at) => (
@@ -372,7 +402,7 @@ function FindBar({ root, messages, onClose }) {
 const MOST_DRAWN = 50;
 
 export function ChatPage({
-  chat, tasks, jobs, onClose, commands, onNew, onNewTask, onHelp, onMenu, onTitle, finding,
+  chat, tasks, jobs, onClose, commands, onNew, onNewTask, onPrompts, onHelp, onMenu, onTitle, finding,
   onStopFinding, onError, say,
 }) {
   const scrollRef = useRef(null);
@@ -386,6 +416,9 @@ export function ChatPage({
   const [marking, setMarking] = useState(null);
   const [lit, setLit] = useState(null);
   const { messages, busy, loading, stickRef } = chat;
+  const voice = useVoiceChat(chat, onError);
+  // In a voice chat the answers are read already.
+  useReadNew(chat, !voice.phase && readsAnswers());
 
   const place = chat.channels.find((item) => item.id === chat.channel);
   const asking = tasks.filter((task) => task.state === "asking");
@@ -459,6 +492,11 @@ export function ChatPage({
     if (item) reply(item);
   }, `${chat.turn}${messages.length === 0}${loading}`);
 
+  const edit = (item) => {
+    chat.write(after(chat.message, item.content));
+    window.setTimeout(() => chat.inputRef.current?.focus(), 60);
+  };
+
   const waiting = busy && !messages.some((item) => item.streaming);
   const blank = messages.length === 0 && !busy;
   const newest = messages.at(-1);
@@ -491,6 +529,11 @@ export function ChatPage({
             alert={asking.length > 0}
             onTitle={() => onTitle(asking)}
           >
+            {CAN_HEAR && CAN_READ && (
+              <button className="icon" onClick={voice.start} disabled={busy || Boolean(voice.phase)} aria-label="Voice chat" title="Voice chat">
+                <Headphones size={20} />
+              </button>
+            )}
             <button className="icon" onClick={onNew} aria-label="New chat" title="New chat">
               <SquarePen size={20} />
             </button>
@@ -520,6 +563,7 @@ export function ChatPage({
               }, 60);
             }}
             onNewTask={onNewTask}
+            onPrompts={onPrompts}
             onHelp={onHelp}
           />
         ) : (
@@ -573,6 +617,7 @@ export function ChatPage({
         onError={onError}
         jobs={jobs}
         onEnd={!atEnd && !blank && (() => toEnd(true))}
+        above={voice.phase && <VoiceBar voice={voice} />}
       />
 
       <LiftedMessage
@@ -581,6 +626,8 @@ export function ChatPage({
         onReact={chat.react}
         onMore={setMarking}
         onReply={reply}
+        onEdit={edit}
+        onSave={(item) => say(savePrompt(item.content))}
         onSources={setSources}
         say={say}
       />

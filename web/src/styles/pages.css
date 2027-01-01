@@ -224,3 +224,17 @@
 .note-card h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 0; color: var(--text); font-size: 19px; }
 .note-card h4 { margin: 14px 0 0; font: 600 15px/1.3 var(--sans); color: var(--accent); }
 .note-card .muted { margin-top: 14px; font-size: 14px; }
+
+.accents { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 22px; }
+.accents legend { float: left; grid-column: 1 / -1; width: 100%; padding: 0 4px 8px; color: var(--muted); font: 600 15px/1.3 var(--sign); }
+.accents label { position: relative; display: grid; justify-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.accents input { position: absolute; opacity: 0; }
+.accents i { width: 44px; height: 44px; background: var(--swatch); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--edge); }
+.accents :checked + i { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--swatch); }
+.accents :checked ~ span { font-weight: 600; }
+.accents :focus-visible + i { outline: 2px solid var(--accent); outline-offset: 7px; }
+[data-swatch="blue"] { --swatch: #3f4fd6; }
+[data-swatch="green"] { --swatch: #1c6b45; }
+[data-swatch="violet"] { --swatch: #6d33c4; }
+[data-swatch="orange"] { --swatch: #96480a; }
+[data-swatch="pink"] { --swatch: #a8235f; }

@@ -483,3 +483,13 @@ dialog[open]::backdrop { opacity: 1; transition-duration: var(--slow); transitio
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* Your own colour, over any look. */
+:root[data-accent="green"] { --accent: #1c6b45; --accent-ink: #ffffff; --accent-soft: #dcf1e6; }
+:root:is([data-theme="dark"], [data-theme="teal"])[data-accent="green"] { --accent: #7fd8a8; --accent-ink: #07301d; --accent-soft: #1f4634; }
+:root[data-accent="violet"] { --accent: #6d33c4; --accent-ink: #ffffff; --accent-soft: #efe5fb; }
+:root:is([data-theme="dark"], [data-theme="teal"])[data-accent="violet"] { --accent: #dcc4ff; --accent-ink: #28104d; --accent-soft: #40306a; }
+:root[data-accent="orange"] { --accent: #96480a; --accent-ink: #ffffff; --accent-soft: #fbe9d8; }
+:root:is([data-theme="dark"], [data-theme="teal"])[data-accent="orange"] { --accent: #ffb77a; --accent-ink: #46200a; --accent-soft: #5a3a24; }
+:root[data-accent="pink"] { --accent: #a8235f; --accent-ink: #ffffff; --accent-soft: #fbe3ee; }
+:root:is([data-theme="dark"], [data-theme="teal"])[data-accent="pink"] { --accent: #ffbada; --accent-ink: #4d0a28; --accent-soft: #5c2c44; }

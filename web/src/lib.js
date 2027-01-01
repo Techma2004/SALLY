@@ -11,13 +11,22 @@ export const TOUCH = globalThis.matchMedia?.("(pointer: coarse)").matches ?? fal
 export const isWide = () =>
   globalThis.matchMedia?.("(min-width: 1120px)").matches ?? false;
 
+// randomUUID only exists on https and localhost; getRandomValues works
+// everywhere, including a PC opened from another device on the network.
+function randomId() {
+  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
+
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+  return `web-${hex}`;
+}
+
 export function getUserId() {
   let id = localStorage.getItem(USER_KEY);
 
   if (!id) {
-    id =
-      globalThis.crypto?.randomUUID?.() ||
-      `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    id = randomId();
     localStorage.setItem(USER_KEY, id);
   }
 

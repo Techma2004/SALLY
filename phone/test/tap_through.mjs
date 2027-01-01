@@ -114,4 +114,8 @@ brought=JSON.stringify({text:"An article to sum up",action:"new"}); w.sallyShare
 await say("Good morning"); await until(()=>btn("Simpler",S()),"ways to ask next");
 await tap("Read aloud",200,[...S().querySelectorAll(".reply")].at(-1)); assert.equal(spoken.length,1); assert(!spoken[0].includes("**")); w.sallySpoke(); await z(100);
 await tap("Shorter",500,S()); await until(()=>S().querySelectorAll(".said").length===2,"asked next");
+// Saved prompts, with a blank to fill.
+await until(()=>!btn("Stop generating",d.querySelector(".composer")),"quiet"); w.sallySpoke(); await tap("New chat",300); await tap("Saved prompts",200,S()); await tap("New prompt",100); type(ph("Write it"),"Explain {topic} simply"); await z(30); await submit(P().querySelector("form")); await tap("Explain {topic} simply",200,P()); type(P().querySelector("input"),"tides"); await z(30); await submit(P().querySelector("form")); assert(!top()); assert.equal(box().value,"Explain tides simply"); type(box(),""); await z(80);
+// Voice chat: it listens, sends, reads the answer, then listens again.
+const read=spoken.length; await tap("Voice chat",600,S()); await until(()=>spoken.length===read+1,"read in a voice chat"); has("Sally is speaking"); w.sallySpoke(); await until(()=>spoken.length===read+2,"listened again"); await tap("End voice chat",300,S()); assert(!S().querySelector(".talking"));
 console.log("ok",errs); process.exit(errs.length?1:0);

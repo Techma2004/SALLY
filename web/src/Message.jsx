@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, Square, ThumbsDown, ThumbsUp, Volume2,
+  Bookmark, Check, Copy, Ellipsis, Link2, PenLine, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, Square, ThumbsDown, ThumbsUp, Volume2,
 } from "lucide-react";
 import { clock, copy, share } from "./lib.js";
 import { buzz, flyFrom } from "./motion.js";
@@ -191,7 +191,7 @@ function useHold(onHold) {
  * The message, lifted out of a blurred page: reactions above, what you can do
  * below, and its words free to select.
  */
-export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSources, say }) {
+export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onEdit, onSave, onSources, say }) {
   const ref = useRef(null);
   const bodyRef = useRef(null);
   const pressed = useRef(false);
@@ -220,6 +220,8 @@ export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSou
     saved(item) && ["Reply", ReplyIcon, onReply],
     ["Copy", Copy, () => copy(item.content, say)],
     ["Share", Share2, () => share(item.content, say)],
+    item.role === "user" && ["Edit and send again", PenLine, onEdit],
+    item.role === "user" && ["Save as prompt", Bookmark, onSave],
     CAN_READ && item.role !== "user" && ["Read aloud", Volume2, readAloud],
     item.role !== "user" && ["Sources", Link2, onSources],
   ].filter(Boolean);

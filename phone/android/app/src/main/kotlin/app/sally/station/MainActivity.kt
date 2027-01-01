@@ -19,6 +19,7 @@ import android.widget.Toast
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -391,6 +392,13 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun hush() = runOnUiThread { hushNow() }
+
+        /** A voice chat keeps the screen on, so it isn't cut off half way. */
+        @JavascriptInterface
+        fun awake(on: Boolean) = runOnUiThread {
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         /** What opened Sally, handed over once. */
         @JavascriptInterface

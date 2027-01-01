@@ -5,6 +5,7 @@ import { ChatPage } from "./Chat.jsx";
 import { MikaSheet } from "./Connect.jsx";
 import { Bar, Side } from "./Drawer.jsx";
 import { SettingsSheet } from "./Settings.jsx";
+import { SavedSheet } from "./Saved.jsx";
 import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
 import { WorkersPage } from "./Workers.jsx";
 import { OFFLINE, TOUCH, api, getUserId, isWide, nameOf, post, share } from "./lib.js";
@@ -91,6 +92,7 @@ function App() {
   const [motion, setMotion] = useMotion();
   const [ask, askDialog] = useAsk();
   const [taskSheet, setTaskSheet] = useState(false);
+  const [savedSheet, setSavedSheet] = useState(false);
   const [mikaSheet, setMikaSheet] = useState(false);
   const [mika, setMika] = useState(null);
   const [model, setModel] = useState(null);
@@ -471,6 +473,7 @@ function App() {
   const commands = [
     { name: "help", hint: "What Sally can do and how to ask", run: () => openSettings("help") },
     { name: "task", hint: "Start work in the background", run: newTask },
+    { name: "saved", hint: "Your saved prompts", run: () => setSavedSheet(true) },
     { name: "tasks", hint: "See every job", run: () => go("tasks") },
     { name: "workers", hint: "See who does the jobs", run: () => go("workers") },
     { name: "brain", hint: "Open the notes your agents share", run: () => go("brain") },
@@ -585,6 +588,7 @@ function App() {
                   commands={commands}
                   onNew={startNew}
                   onNewTask={newTask}
+                  onPrompts={() => setSavedSheet(true)}
                   onHelp={() => openSettings("help")}
                   onTitle={(asks) =>
                     asks.length === 1 ? go("tasks", asks[0].id) : asks.length ? go("tasks") : showChats()
@@ -665,6 +669,16 @@ function App() {
             closeSettings();
             go("chat");
             chat.send(example);
+          }}
+        />
+        <SavedSheet
+          open={savedSheet}
+          onClose={() => setSavedSheet(false)}
+          say={say}
+          onUse={(text) => {
+            go("chat");
+            chat.write(after(chat.message, text));
+            window.setTimeout(() => chat.inputRef.current?.focus(), 80);
           }}
         />
         <NewTaskSheet

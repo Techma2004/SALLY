@@ -254,3 +254,14 @@
 .hl-text { color: color-mix(in srgb, var(--accent) 45%, var(--text)); }
 .hl-number { color: color-mix(in srgb, #c2702a 70%, var(--text)); }
 .hl-word { color: var(--accent); font-weight: 600; }
+
+/* ---------- voice chat and saved prompts ---------- */
+
+.talking { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 14px; background: var(--accent-soft); border-radius: 18px; }
+.talking i { flex: none; width: 12px; height: 12px; background: var(--accent); border-radius: 50%; animation: beat 1.4s ease-in-out infinite; }
+.talking span { flex: 1; font-weight: 600; }
+@keyframes beat { 50% { transform: scale(1.6); opacity: 0.45; } }
+
+.prompts { margin-top: 6px; }
+.prompts li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
+.prompts .use { display: -webkit-box; flex: 1; min-height: 52px; padding: 12px 4px; overflow: hidden; text-align: left; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }

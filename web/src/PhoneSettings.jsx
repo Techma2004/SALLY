@@ -1,6 +1,7 @@
 // Settings pages about Sally herself, that only the Android app has.
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { CAN_READ, readsAnswers, setReadsAnswers } from "./voice.js";
 import { api, post } from "./lib.js";
 import { Loading, Panel, Pick, Switch } from "./ui.jsx";
 
@@ -28,6 +29,7 @@ function useHabits(onError) {
 
 export function StylePage({ onError }) {
   const [habits, change] = useHabits(onError);
+  const [aloud, setAloud] = useState(readsAnswers);
   const [manner, setManner] = useState(null);
   const [saved, setSaved] = useState(false);
   if (!habits) return <Loading rows={3} />;
@@ -35,6 +37,17 @@ export function StylePage({ onError }) {
 
   return (
     <Panel about="Sally follows this in every chat. It can't change when she asks for your permission.">
+      {CAN_READ && (
+        <Switch
+          label="Read answers aloud"
+          about="With your phone's own voice, as each one arrives"
+          on={aloud}
+          onChange={(on) => {
+            setReadsAnswers(on);
+            setAloud(on);
+          }}
+        />
+      )}
       <Pick
         label="Language of her answers"
         value={habits.language ?? ""}
