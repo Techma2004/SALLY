@@ -45,7 +45,6 @@ class VoiceTryTest {
                 write(File(folder, "sample-$speaker-$steps.wav"), sound, voice.sampleRate)
             }
         }
-        File(folder, "times.txt").writeText(times.toString())
 
         // A whole answer, with Sally's four threads and with one, as a slower phone might manage.
         val pieces = Supertonic.pieces(ANSWER)
@@ -62,14 +61,15 @@ class VoiceTryTest {
                     }
                     // Before, each piece was only made once half a second of the last was left.
                     val before = made.drop(1).sumOf { maxOf(0.0, it - 0.5) }
-                    println(
+                    times.appendLine(
                         "speed: Supertonic, $threads threads, $steps steps: %.1f s of speech made in %.1f s; the old way was silent for %.1f s"
                             .format(seconds, made.sum(), before),
                     )
                 }
-                println(playedAhead(voice, pieces, threads))
+                times.appendLine(playedAhead(voice, pieces, threads))
             }
         }
+        File(folder, "times.txt").writeText(times.toString())
     }
 
     /** The real ReadAhead, into a stand-in speaker that holds a second and plays in real time. */

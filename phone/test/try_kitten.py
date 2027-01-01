@@ -26,6 +26,7 @@ shared = work / "lexicon-en-us.txt"
 urllib.request.urlretrieve(BASE + shared.name, shared)
 lines = shared.read_text(errors="replace").splitlines()
 print(f"lexicon: {shared.stat().st_size / 1e6:.1f} MB, {len(lines)} lines, starts {lines[:3]}")
+print("lexicon says of itself:", [line for line in lines if line.startswith("#")][:20])
 known = {line.split()[0].lower() for line in lines if line.strip()}
 for name in ["answer", "names"]:
     text = " ".join(pieces) if name == "answer" else "Emmanuel Edima Uyo Techma Supertonic Gemini Mika naira WhatsApp Infinix"
