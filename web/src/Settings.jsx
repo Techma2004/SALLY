@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft, BookOpen, Brain, Cable, BarChart3, ChevronRight, CircleHelp, Download, FileDown, Gauge, Info,
-  MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Wrench,
+  MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Volume2, Wrench,
 } from "lucide-react";
 import { api, nameOf, post } from "./lib.js";
 import { ACCENTS, LOOKS, useAccent } from "./look.js";
@@ -10,7 +10,7 @@ import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
 import { AboutPage, BackupPage, NotesPage, SourcesPage, UpdatePage } from "./PhonePages.jsx";
-import { AskingPage, RememberPage, StylePage, UsagePage, short } from "./PhoneSettings.jsx";
+import { AskingPage, RememberPage, StylePage, UsagePage, VoicePage, short } from "./PhoneSettings.jsx";
 import { SkillsPage } from "./SkillsPage.jsx";
 import { Empty, Loading, Panel, Pick, Sheet } from "./ui.jsx";
 
@@ -22,6 +22,7 @@ const PHONE_GROUPS = [
   ]],
   ["Her manner", [
     ["style", "Style and language", MessageCircleHeart, "Persona, tone and the language of her answers"],
+    ["voice", "Voice", Volume2, "Reading aloud, and Supertonic or your phone's own voice"],
     ["remember", "Memory", Brain, "What she knows about you in every chat"],
   ]],
   ["What she can use", [
@@ -44,6 +45,8 @@ const UNDER_ABOUT = [
   ["notes", "Release notes", BookOpen, "What each version brought"],
 ];
 const PHONE_PAGES = [...PHONE_GROUPS.flatMap(([, pages]) => pages), ...UNDER_ABOUT];
+// A line of "What's new" that says "under Voice" gets a button that opens Voice.
+const placeOf = (line) => PHONE_PAGES.find(([, name]) => line.includes(`under ${name}`));
 const PC_PAGES = [
   ["memory", "Memory", Brain, "What Sally remembers about you"],
   ["tools", "Tools", Wrench, "What she can do exactly"],
@@ -358,6 +361,7 @@ export function SettingsSheet({
     ...(sums && {
       usage: sums.tokens ? `${short(sums.tokens)} this week` : "None yet",
       style: sums.style,
+      voice: sums.voice,
       remember: sums.facts ? `${sums.facts} ${sums.facts === 1 ? "thing" : "things"}` : "Empty",
       connections: sums.connections ? `${sums.connections} connected` : "None",
       skills: sums.skills ? `${sums.skills} ${sums.skills === 1 ? "skill" : "skills"}` : "None",
@@ -384,7 +388,17 @@ export function SettingsSheet({
         <section className="news">
           <h3>New in Sally {news.note.version}</h3>
           <ul className="bullets">
-            {news.note.added?.slice(0, 3).map((line) => <li key={line}>{line}</li>)}
+            {news.note.added?.slice(0, 3).map((line) => {
+              const place = placeOf(line);
+              return (
+                <li key={line}>
+                  {line}
+                  {place && (
+                    <button className="secondary small" onClick={() => show(place[0])}>Open {place[1]}</button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           <div className="actions">
             <button className="primary small" onClick={() => { news.got(); show("notes"); }}>See everything</button>
@@ -514,7 +528,8 @@ export function SettingsSheet({
         )}
         {panel === "model" && <ModelPage model={model} onChange={onModel} ask={ask} />}
         {panel === "usage" && <UsagePage onError={onError} />}
-        {panel === "style" && <StylePage ask={ask} onError={onError} />}
+        {panel === "style" && <StylePage onError={onError} />}
+        {panel === "voice" && <VoicePage ask={ask} onError={onError} />}
         {panel === "remember" && <RememberPage onError={onError} />}
         {panel === "asking" && <AskingPage onError={onError} />}
         {panel === "look" && <div className="panel">{looks}</div>}

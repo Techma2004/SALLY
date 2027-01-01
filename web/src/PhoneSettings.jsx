@@ -28,6 +28,10 @@ function useHabits(onError) {
   return [habits, (values) => send(post("/habits", values, "PUT")), send];
 }
 
+const VOICES = [
+  ["phone", "Your phone's own", "Ready now, nothing to download"],
+  ["supertonic", "Supertonic", "Smoother. A download that runs on your phone"],
+];
 const SPEAKERS = { F1: "Woman 1", F2: "Woman 2", M1: "Man 1", M2: "Man 2" };
 const LICENCE = "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE";
 
@@ -48,7 +52,10 @@ function VoiceChoice({ ask, onError }) {
     return () => window.clearInterval(timer);
   }, [now?.state]);
 
-  if (!now?.can) return null;
+  if (!now) return null;
+  if (!now.can) {
+    return <p className="muted">Supertonic, the smoother voice, needs a 64-bit phone. Your phone&rsquo;s own voice reads here.</p>;
+  }
   const size = `${Math.round(now.size / 1_000_000)} MB`;
   const share = Math.min(1, now.had / now.size);
   const licence = async () => {
@@ -58,15 +65,18 @@ function VoiceChoice({ ask, onError }) {
 
   return (
     <section className="voices">
-      <Pick
-        label="Voice that reads aloud"
-        value={now.chosen}
-        options={[
-          { value: "phone", label: "Your phone's own" },
-          { value: "supertonic", label: "Supertonic", hint: "Smoother. A download that runs on your phone" },
-        ]}
-        onChange={(chosen) => call("/speech", { chosen }, "PUT")}
-      />
+      <fieldset className="lines picks">
+        <legend>Voice that reads aloud</legend>
+        {VOICES.map(([value, label, hint]) => (
+          <label className="line" key={value}>
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+            <input type="radio" name="voice" checked={now.chosen === value} onChange={() => call("/speech", { chosen: value }, "PUT")} />
+          </label>
+        ))}
+      </fieldset>
       {now.chosen === "supertonic" && now.state !== "ready" && (
         <>
           <p className="muted">
@@ -113,9 +123,31 @@ function VoiceChoice({ ask, onError }) {
   );
 }
 
-export function StylePage({ ask, onError }) {
-  const [habits, change] = useHabits(onError);
+/** Everything about Sally's voice, on a page of its own so it's easy to find. */
+export function VoicePage({ ask, onError }) {
   const [aloud, setAloud] = useState(readsAnswers);
+  return (
+    <Panel about="How Sally sounds when she reads to you.">
+      {CAN_READ && (
+        <>
+          <Switch
+            label="Read answers aloud"
+            about="Each one as it arrives"
+            on={aloud}
+            onChange={(on) => {
+              setReadsAnswers(on);
+              setAloud(on);
+            }}
+          />
+          <VoiceChoice ask={ask} onError={onError} />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+export function StylePage({ onError }) {
+  const [habits, change] = useHabits(onError);
   const [manner, setManner] = useState(null);
   const [saved, setSaved] = useState(false);
   if (!habits) return <Loading rows={3} />;
@@ -123,18 +155,6 @@ export function StylePage({ ask, onError }) {
 
   return (
     <Panel about="Sally follows this in every chat. It can't change when she asks for your permission.">
-      {CAN_READ && (
-        <Switch
-          label="Read answers aloud"
-          about="Each one as it arrives"
-          on={aloud}
-          onChange={(on) => {
-            setReadsAnswers(on);
-            setAloud(on);
-          }}
-        />
-      )}
-      {CAN_READ && <VoiceChoice ask={ask} onError={onError} />}
       <Pick
         label="Language of her answers"
         value={habits.language ?? ""}

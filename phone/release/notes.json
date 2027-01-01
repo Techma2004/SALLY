@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.8.1",
+    "added": [
+      "Voice has its own page now, so the new voice is easy to find: choose Supertonic or your phone's voice under Voice, in Settings.",
+      "What's new in Settings has a button that opens the page a new thing is on."
+    ],
+    "fixed": [],
+    "untried": "Tried with stand-ins on a computer, not yet on a phone."
+  },
+  {
     "version": "0.8.0",
     "added": [
       "Supertonic, a smoother voice for reading aloud that runs on your phone. Choose it under Style and language, then download it (179 MB). Four speakers."

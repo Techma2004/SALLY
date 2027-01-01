@@ -122,6 +122,7 @@ class VoiceTest {
         pack.get()
         assertNotNull(phone.speaker())
         assertEquals("M1", phone.speaker())
+        assertEquals("Supertonic", ask("GET", "/settings").getString("voice"))
         ask("PUT", "/speech", json("chosen" to "phone"))
         assertNull(phone.speaker())
         assertFalse(Phone(TestDb(), TestVault(), "test").handle("GET", "/speech", null).body.getBoolean("can"))

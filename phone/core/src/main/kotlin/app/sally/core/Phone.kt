@@ -109,6 +109,7 @@ class Phone(
                     "tokens" to week.getLong("sent") + week.getLong("got"), "facts" to mine.getJSONArray("facts").length(),
                     "style" to listOfNotNull(mine.text("language"), "Your own".takeIf { mine.text("manner") != null }).joinToString(", ").ifEmpty { "Default" },
                     "always_ask" to habits.alwaysAsk, "connections" to connections.names().size, "skills" to skills.names().size,
+                    "voice" to if (speaker() != null) "Supertonic" else "Phone's own",
                 )
             }
             "habits" -> return when {
