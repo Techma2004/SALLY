@@ -44,18 +44,14 @@ class Jobs(
         if (worker == MIKA && mika() == null) throw Problem("Connect Mika first, under Workers.")
 
         val risks = Gate.risks(text).let { found ->
-            // Practice changes nothing, so it only asks where there's something to show.
-            if (worker == PRACTICE) found - Gate.Risk.UNSURE
-            else if ((checkWords || alwaysAsk) && found.isEmpty()) listOf(Gate.Risk.UNSURE)
-            else found
+            if ((checkWords || alwaysAsk) && found.isEmpty()) listOf(Gate.Risk.UNSURE) else found
         }
         val ask = if (risks.isEmpty()) null else Ask(
             id = newId(), kind = "start",
             title = if (risks == listOf(Gate.Risk.UNSURE)) "Let ${LABELS[worker]} do this?"
             else "Let ${LABELS[worker]} ${risks.joinToString(" and ") { it.title }}?",
             quote = text,
-            effect = if (worker == PRACTICE) "This is practice, so nothing will really happen."
-            else if (checkWords) (risks - Gate.Risk.UNSURE).joinToString("") { it.effect + " " } + "Sally wrote this job, so check its words first."
+            effect = if (checkWords) (risks - Gate.Risk.UNSURE).joinToString("") { it.effect + " " } + "Sally wrote this job, so check its words first."
             else if (alwaysAsk && Gate.risks(text).isEmpty()) "It only looks something up. You chose to be asked every time."
             else risks.joinToString(" ") { it.effect },
         )
@@ -186,7 +182,7 @@ class Jobs(
             if (line.lostSince?.let { now - it > GIVE_UP_MS } == true) continue
             if (line.next <= now) {
                 val wait = when (state["worker"]) {
-                    PRACTICE -> practise(state)
+                    OLD_PRACTICE -> retire(id)
                     TOOLS -> useTool(state)
                     else -> follow(state, line)
                 }
@@ -198,27 +194,10 @@ class Jobs(
         return waits.minOrNull()
     }
 
-    private fun practise(job: Map<String, Any?>): Long = synchronized(this) {
-        val id = job.text("id")!!
-        val fresh = row(id)
-        val count = db.rows("SELECT 1 FROM steps WHERE job_id = ?", id).size
-        when {
-            fresh["state"] == "stopping" -> set(id, "state" to "stopped")
-            fresh["state"] == "queued" -> set(id, "state" to "running", "sent" to 1)
-            fresh["state"] != "running" -> Unit
-            count < PRACTICE_STEPS -> {
-                step(id, "Counted ${count + 1} of $PRACTICE_STEPS")
-                if (count + 1 == PRACTICE_STEPS) {
-                    set(
-                        id, "state" to "done",
-                        "result" to "Counted to $PRACTICE_STEPS. This was practice, so nothing was really done about the goal.",
-                    )
-                } else {
-                    set(id)
-                }
-            }
-        }
-        1_000L
+    /** A job left by the practice worker, which is gone. It must not reach Mika. */
+    private fun retire(id: String): Long = synchronized(this) {
+        set(id, "state" to "stopped", "ask" to null, "result" to "The practice worker was removed, so this job was stopped.")
+        0L
     }
 
     // The calls that are out right now. A call isn't sent twice, not even when
@@ -474,26 +453,25 @@ class Jobs(
         val steps = db.rows("SELECT text, created_at FROM steps WHERE job_id = ? ORDER BY id", row["id"])
         return json(
             "id" to row["id"], "goal" to row["goal"], "worker" to row["worker"],
-            "worker_label" to (row.text("call")?.let { JSONObject(it).text("server_name") } ?: LABELS[row.text("worker")]),
+            "worker_label" to (row.text("call")?.let { JSONObject(it).text("server_name") } ?: LABELS[row.text("worker")] ?: "Removed worker"),
             "state" to row["state"],
             "ask" to Ask.of(row.text("ask"))?.toJson(), "result" to row["result"], "error" to row["error"],
             "channel" to row["channel"], "conversation_id" to row["conversation_id"], "message_id" to row["message_id"],
             "created_at" to row["created_at"], "updated_at" to row["updated_at"],
             "waiting" to row["waiting"], "waiting_since" to row["waiting_since"],
-            "total" to if (row["worker"] == PRACTICE) PRACTICE_STEPS else null,
             "steps" to list(steps.map { json("text" to it["text"], "created_at" to it["created_at"]) }),
         )
     }
 
     companion object {
-        const val PRACTICE = "practice"
+        /** Only in old records. No new job can have it. */
+        const val OLD_PRACTICE = "practice"
         const val MIKA = "mika"
         const val TOOLS = "tools"
-        val LABELS = mapOf(PRACTICE to "Practice worker", MIKA to "Mika")
+        val LABELS = mapOf(MIKA to "Mika")
         val ACTIVE = setOf("asking", "queued", "running", "stopping", "unknown")
         const val STILL_FINISHING = "Mika got the stop and is still finishing its current step."
         private val GETTING_READY = setOf("Preparing", "准备中", "准备")
-        private const val PRACTICE_STEPS = 10
         private const val MAX_GOAL = 500
         private const val MAX_ANSWER = 2_000
         private const val LOST_MS = 15_000L

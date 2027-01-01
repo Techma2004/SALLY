@@ -92,7 +92,10 @@ class UpkeepTest {
         refused("{}", "isn't a copy")
         refused(JSONObject(phone.saveCopy()).put("data", 99).toString(), "newer Sally")
         refused("""{"sally_copy":1,"data":1,"tables":{"chats":[{"id":"x"}]}}""", "damaged")
-        phone.handle("POST", "/tasks", json("goal" to "Call Dad").toString())
-        refused(phone.saveCopy(), "still under way")
+        StandIn().use { mika ->
+            phone.handle("PUT", "/mika", json("address" to "127.0.0.1:${mika.port}", "key" to mika.key).toString())
+            phone.handle("POST", "/tasks", json("goal" to "Call Dad").toString())
+            refused(phone.saveCopy(), "still under way")
+        }
     }
 }

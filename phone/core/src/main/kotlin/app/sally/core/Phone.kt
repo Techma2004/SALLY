@@ -163,7 +163,7 @@ class Phone(
 
             "tasks" -> return when {
                 id == null && method == "POST" -> jobs.add(
-                    data.getString("goal"), data.text("worker") ?: worker(), store.channel(data.text("channel")),
+                    data.getString("goal"), data.text("worker") ?: Jobs.MIKA, store.channel(data.text("channel")),
                     data.text("conversation_id"), data.long("message_id"), alwaysAsk = habits.alwaysAsk,
                 )
                 id == null -> json("tasks" to list(jobs.all()))
@@ -184,9 +184,6 @@ class Phone(
         }
         throw Problem("Not found.", 404)
     }
-
-    /** Jobs go to Mika once it's connected, and to practice before that. */
-    private fun worker() = if (mika() == null) Jobs.PRACTICE else Jobs.MIKA
 
     /* ---------- a copy of everything ---------- */
 
@@ -226,8 +223,10 @@ class Phone(
         val question = old?.let { store.question(chatId, it) } ?: store.say(chatId, "user", message, data.long("reply_to"))
         val goals = goals(message)
         val chosen = if (goals == null) providers.current() else null
+        // A job needs Mika. Without it, the screen offers to connect.
+        val nobody = !goals.isNullOrEmpty() && mika() == null
         var route = when {
-            goals != null -> "task"
+            goals != null && !nobody -> "task"
             chosen != null -> origin(chosen)
             else -> "handover"
         }
@@ -294,6 +293,7 @@ class Phone(
                 goals == null && mika() == null -> NO_MODEL + "Add one in Settings, under Model. I can also hand jobs to Mika, once you connect it."
                 goals == null -> NO_MODEL + "Add one in Settings, under Model. Mika has one, so I can hand this over as a job."
                 goals.isEmpty() -> "What should I work on? Write it after /task, one job per line."
+                nobody -> "Jobs need Mika. Connect it under Workers, then send that again."
                 goals.size == 1 -> "Here's your job."
                 else -> "Here are your ${goals.size} jobs."
             }
@@ -311,7 +311,7 @@ class Phone(
         val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = used)
         reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
-        goals?.forEach { jobs.add(it, worker(), channel, chatId, answerId, alwaysAsk = habits.alwaysAsk) }
+        if (!nobody) goals?.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, alwaysAsk = habits.alwaysAsk) }
         // The model only proposes. It starts by itself only when it looks
         // something up and nothing but your own words was near it.
         proposed.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, checkWords = near || thought?.strange == true || strange(it, message), alwaysAsk = habits.alwaysAsk) }

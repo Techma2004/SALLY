@@ -30,13 +30,19 @@ class PhoneTest {
         assertContains(done.getString("answer"), "no AI model")
         assertEquals("handover", done.getString("route"))
 
+        val early = say("/task Find a", "conversation_id" to done.getString("conversation_id"))
+        assertContains(early.getString("answer"), "Jobs need Mika")
+        assertEquals("handover", early.getString("route"))
+        assertEquals(0, ask("GET", "/tasks").getJSONArray("tasks").length())
+
+        ask("PUT", "/mika", "address" to "127.0.0.1:${mika.port}", "key" to "Bearer ${mika.key}")
         val jobs = say("/task Find a\n- Send Ada a card", "conversation_id" to done.getString("conversation_id"))
         val tasks = ask("GET", "/tasks").getJSONArray("tasks").objects()
         assertEquals(listOf("Send Ada a card", "Find a"), tasks.map { it.getString("goal") })
         assertEquals(listOf("asking", "queued"), tasks.map { it.getString("state") })
-        assertTrue(tasks.all { it.getLong("message_id") == jobs.getLong("message_id") && it.getString("worker") == "practice" })
+        assertTrue(tasks.all { it.getLong("message_id") == jobs.getLong("message_id") && it.getString("worker") == "mika" })
         val messages = ask("GET", "/conversations/${done.getString("conversation_id")}?user_id=x").getJSONArray("messages")
-        assertEquals(4, messages.length())
+        assertEquals(6, messages.length())
     }
 
     @Test

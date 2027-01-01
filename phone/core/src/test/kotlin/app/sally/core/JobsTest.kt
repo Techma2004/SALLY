@@ -248,13 +248,17 @@ class JobsTest {
     }
 
     @Test
-    fun `practice counts to ten`() {
-        val id = jobs.add("Tidy my desk", Jobs.PRACTICE, MAIN).getString("id")
-        assertEquals("queued", state(id))
-        rounds(12)
-        assertEquals("done", state(id))
-        assertEquals(10, steps(id).size)
-        assertEquals("asking", jobs.add("Send Ada a card", Jobs.PRACTICE, MAIN).getString("state"))
+    fun `a job left by the practice worker is stopped, never sent to Mika`() {
+        assertFailsWith<Problem> { jobs.add("Tidy my desk", Jobs.OLD_PRACTICE, MAIN) }
+        db.run(
+            "INSERT INTO jobs (id, goal, worker, state, channel, created_at, updated_at) VALUES (?, ?, ?, 'running', ?, ?, ?)",
+            "old-1", "Tidy my desk", Jobs.OLD_PRACTICE, MAIN, nowText(), nowText(),
+        )
+        rounds(2)
+        assertEquals("stopped", state("old-1"))
+        assertContains(jobs.job("old-1").getString("result"), "was removed")
+        assertEquals("Removed worker", jobs.job("old-1").getString("worker_label"))
+        assertEquals(0, mika.starts.size)
     }
 
     @Test

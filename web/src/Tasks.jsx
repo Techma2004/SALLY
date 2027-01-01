@@ -673,7 +673,7 @@ export function TasksPage({
 }
 
 /** Start jobs without the chat: one per line, and who should do them. */
-export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarted }) {
+export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarted, onConnect }) {
   const [chosen, setChosen] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -682,10 +682,11 @@ export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarte
   const goals = text.split("\n").map((line) => line.trim()).filter(Boolean);
   const tooMany = goals.length > MAX_JOBS;
   const worker = workers.find((one) => one.id === chosen && one.ready)?.id || usual(workers);
+  const nobody = !workers.some((one) => one.ready);
 
   const start = async (event) => {
     event.preventDefault();
-    if (busy || !goals.length || tooMany) return;
+    if (busy || nobody || !goals.length || tooMany) return;
     setBusy(true);
     setError("");
 
@@ -754,9 +755,14 @@ export function NewTaskSheet({ open, onClose, userId, channel, workers, onStarte
         )}
 
         <div className="actions">
-          <button className="primary" disabled={busy || !goals.length || tooMany}>
+          <button className="primary" disabled={busy || nobody || !goals.length || tooMany}>
             {goals.length > 1 ? `Start ${goals.length} jobs` : "Start the job"}
           </button>
+          {nobody && onConnect && (
+            <button type="button" className="secondary" onClick={onConnect}>
+              Connect Mika
+            </button>
+          )}
         </div>
       </form>
     </Sheet>

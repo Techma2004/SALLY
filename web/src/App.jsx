@@ -403,7 +403,7 @@ function App() {
       if (!mika?.connected) setMikaSheet(true);
       else if (question)
         post("/tasks", {
-          goal: question.content, worker: "mika", channel: chat.channel,
+          goal: question.content.replace(/^\s*\/tasks?\b\s*/i, ""), worker: "mika", channel: chat.channel,
           conversation_id: chat.id, message_id: answer.id,
         }).catch(fail);
     },
@@ -686,6 +686,13 @@ function App() {
           onClose={() => setTaskSheet(false)}
           userId={userId}
           workers={workers}
+          onConnect={
+            PHONE &&
+            (() => {
+              setTaskSheet(false);
+              setMikaSheet(true);
+            })
+          }
           channel={chat.channels.find((one) => one.id === chat.channel) || chat.channels[0]}
           onStarted={(task) => {
             setTaskSheet(false);
