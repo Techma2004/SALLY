@@ -14,12 +14,21 @@
 
     <!-- Lets Android wait for Wi-Fi before Sally looks for updates by herself. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- To set an alarm or timer in your clock app, once you tap yes. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- So a reminder still comes after the phone restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <package android:name="com.wangzan101.mika" />
         <!-- So Sally can find the phone's voice, to read answers aloud. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- So Sally can open an app when you ask for it by name. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -56,6 +65,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A photo shared from your gallery. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <intent-filter android:label="@string/ask_sally">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -65,6 +80,13 @@
         </activity>
 
         <receiver android:name=".InstallAnswer" android:exported="false" />
+
+        <receiver android:name=".Remind" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lends a job's file to the app you open it with. Closed to everyone else. -->
         <provider

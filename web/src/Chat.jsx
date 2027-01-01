@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, Bookmark, Bot, CalendarCheck, ChevronDown, ChevronUp, EllipsisVertical, GraduationCap, Headphones,
-  Lightbulb, ListPlus, Mic, PenLine, Plus, Square, SquarePen, X,
+  ImagePlus, Lightbulb, ListPlus, Mic, PenLine, Plus, Square, SquarePen, X,
 } from "lucide-react";
-import { TOUCH, nameOf } from "./lib.js";
+import { TOUCH, api, nameOf } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
 import { moves, useSwipeReply } from "./motion.js";
 import { PHONE } from "./phone.js";
@@ -142,7 +142,11 @@ function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onPrompts, onHelp }) 
 }
 
 function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, above }) {
-  const { message, write, replyTo, messages, busy, send, stop, inputRef } = chat;
+  const { message, write, replyTo, photo, setPhoto, messages, busy, send, stop, inputRef } = chat;
+  const attach = () =>
+    api("/attach/photo")
+      .then(({ name }) => name && setPhoto(name))
+      .catch((err) => onError(err.message));
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [tall, setTall] = useState(false);
@@ -256,6 +260,14 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, abov
             </Quote>
           </div>
         )}
+        {photo && (
+          <div className="attached">
+            <img src={`attach/${photo}`} alt="The photo that goes with your message" />
+            <button type="button" className="icon" onClick={() => setPhoto(null)} aria-label="Remove the photo">
+              <X size={18} />
+            </button>
+          </div>
+        )}
         <textarea
           ref={inputRef}
           value={message}
@@ -269,6 +281,11 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, abov
           rows={1}
           aria-label="Message Sally"
         />
+        {PHONE && (
+          <button className="icon photo" onClick={attach} aria-label="Add a photo" title="Add a photo">
+            <ImagePlus size={21} />
+          </button>
+        )}
         <button className="icon add" onClick={onNewTask} aria-label="New task" title="New task">
           <Plus size={22} />
         </button>
@@ -287,12 +304,12 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, abov
           <button className="send stop" onClick={stop} aria-label="Stop generating" title="Stop">
             <Square size={14} fill="currentColor" />
           </button>
-        ) : onEnd && !message.trim() ? (
+        ) : onEnd && !message.trim() && !photo ? (
           // It has a place of its own, so it never covers what you read.
           <button className="send down" onClick={onEnd} aria-label="Go to the newest message" title="Newest message">
             <ArrowDown size={20} />
           </button>
-        ) : CAN_HEAR && !message.trim() ? (
+        ) : CAN_HEAR && !message.trim() && !photo ? (
           <button className="send" onClick={hear} aria-label="Speak to Sally" title="Speak">
             <Mic size={20} />
           </button>
@@ -300,7 +317,7 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd, abov
           <button
             className="send"
             onClick={submit}
-            disabled={!message.trim()}
+            disabled={!message.trim() && !photo}
             aria-label="Send message"
             title="Send"
           >

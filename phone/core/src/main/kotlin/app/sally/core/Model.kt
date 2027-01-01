@@ -51,8 +51,15 @@ class Model(
         later = true,
     )
 
-    /** [raw]: a message to send as it is, such as the model's own request for a tool. */
-    class Turn(val role: String, val text: String, val raw: JSONObject? = null)
+    /** [raw]: a message to send as it is, such as the model's own request for a tool. [photo]: a JPEG in base64. */
+    class Turn(val role: String, val text: String, val raw: JSONObject? = null, val photo: String? = null) {
+        fun common(): JSONObject = raw ?: json(
+            "role" to role,
+            "content" to if (photo == null) text else list(
+                listOf(json("type" to "text", "text" to text), json("type" to "image_url", "image_url" to json("url" to "data:image/jpeg;base64,$photo"))),
+            ),
+        )
+    }
 
     /** A tool of a connected service. */
     class Offer(val name: String, val about: String, val schema: JSONObject)
@@ -167,7 +174,7 @@ class Model(
         turns: List<Turn>, tools: Set<Tool>, offers: List<Offer>, stopped: () -> Boolean, counting: Boolean, thinking: Boolean,
         onText: (String) -> Unit,
     ): Reply {
-        val messages = turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }
+        val messages = turns.map { it.common() }
         // Gemini counts by itself. Without this wish most others don't say what an answer cost.
         val asksCount = counting && google == null
         val body = json("model" to name, "stream" to true, "messages" to list(messages))
@@ -198,10 +205,14 @@ class Model(
                 line.disconnect()
                 return@open once(turns, emptySet(), emptyList(), stopped, counting = false, thinking = false, onText)
             }
-            if (why != null) throw trouble(status, why)
+            if (why != null) {
+                if (unclear && turns.any { it.photo != null }) throw ModelTrouble("$place couldn't take the photo. Choose a model that sees pictures, such as a Gemini Flash model, in Settings, under Model.")
+                throw trouble(status, why)
+            }
             val reply = if (google == null && line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
             // About four letters to a token.
-            if (reply.usage == null) reply.usage = Usage(body.toString().length / 4, (reply.text.length + (reply.raw?.toString()?.length ?: 0)) / 4, 0, guessed = true)
+            // A photo's letters aren't tokens, so they stay out of the guess.
+            if (reply.usage == null) reply.usage = Usage((body.toString().length - turns.sumOf { it.photo?.length ?: 0 }) / 4, (reply.text.length + (reply.raw?.toString()?.length ?: 0)) / 4, 0, guessed = true)
             reply
         }
     }

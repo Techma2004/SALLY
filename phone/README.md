@@ -5,6 +5,12 @@ The same screens as on a PC, running on the phone itself. Jobs go to
 Sally uses an online model that you choose in Settings, with your own key. What
 Mika finds stays on the phone unless you agree to send it to that model.
 
+Sally also does some things herself, without Mika: she reads web pages,
+searches with your Gemini key, sets reminders, alarms and timers, keeps notes,
+and fills in calendar events, texts and emails for you to send. Looking
+something up runs at once. Anything that opens another app or changes something
+waits for your button. The list is under What Sally can do, in Settings.
+
 In Settings you can also connect services that speak
 [MCP](https://modelcontextprotocol.io) over the web, and add skills
 ([SKILL.md](https://agentskills.io) folders) and plugins from a link. Sally may

@@ -243,3 +243,4 @@
 [data-swatch="violet"] { --swatch: #6d33c4; }
 [data-swatch="orange"] { --swatch: #96480a; }
 [data-swatch="pink"] { --swatch: #a8235f; }
+.rows p small { display: block; }

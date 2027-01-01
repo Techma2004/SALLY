@@ -13,7 +13,7 @@ const ask = (method, path, body) =>
     phone.ask(serial, method, path, body || "");
   });
 
-/** Android's own file screen: "save" or "open". */
+/** Android's own file screen: "save", "open", "skill" or "photo". */
 const pick = (action) =>
   new Promise((done) => {
     serial += 1;
@@ -82,7 +82,7 @@ window.sallyBack = () => {
 
 window.fetch = async (path, { method = "GET", body, signal } = {}) => {
   if (path === "/chat/stream") return talk(body, signal);
-  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : path === "/skills/file" ? await pick("skill") : path === "/voice/listen" ? await hear() : await ask(method, path, body);
+  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : path === "/skills/file" ? await pick("skill") : path === "/attach/photo" ? await pick("photo") : path === "/voice/listen" ? await hear() : await ask(method, path, body);
   if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
   return new Response(text, { status });
 };

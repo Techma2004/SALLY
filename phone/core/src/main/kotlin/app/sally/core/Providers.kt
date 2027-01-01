@@ -55,6 +55,10 @@ class Providers(
 
     fun model(one: One) = Model(one.address, one.model, vault.read(one.id) ?: throw Problem("The key of ${one.name} is gone. Paste it again."), one.title, pauses)
 
+    /** A saved Gemini service and its key, for searching. The one in use comes first. */
+    fun gemini(): Pair<One, String>? = (listOfNotNull(current()) + all()).filter { it.state != "refused" && Google.address(it.address) != null }
+        .firstNotNullOfOrNull { one -> vault.read(one.id)?.let { one to it } }
+
     /** What else could answer. Those that refused the key or the model are left out. */
     fun others(than: String) = all().filter { it.id != than && it.state != "refused" }
 

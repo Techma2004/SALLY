@@ -3,7 +3,11 @@ package app.sally.core
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
-import java.time.LocalDate
+import java.net.URLEncoder
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Base64
+import java.util.Locale
 
 /** Keeps the keys: "mika" and "model". On the phone this is Android's protected storage. */
 interface Vault {
@@ -23,7 +27,7 @@ class Phone(
     private val updates: Updates? = null,
     project: Project = Project(),
     changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
-    clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = System::currentTimeMillis,
     /** Seconds that a test of a model may take. */
     patience: Long = 45,
     /** The commit this app was built from. */
@@ -36,6 +40,11 @@ class Phone(
     media: File? = null,
     /** The voice you can download. Null where the phone can't run it. */
     private val voices: VoicePack? = null,
+    /** What only the phone can do: alarms, other apps and the like. */
+    doing: Doing? = null,
+    web: Web = Web(),
+    /** Where photos that you send are kept. */
+    private val photos: File? = null,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
@@ -46,11 +55,31 @@ class Phone(
     private val skills = Skills(db, project)
     private val plugins = Plugins(db, skills, connections, project)
     private val habits = Habits(db)
+    val reminders = Reminders(db, clock)
+    private val hands = Hands(store, reminders, web, ::searcher, doing)
+    private val finder = web
     val jobs = Jobs(
         db, ::mika, clock,
-        use = { call -> connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments")) },
+        use = { call ->
+            if (call.getString("server") == Hands.SERVER) hands.use(call.getString("tool"), call.getJSONObject("arguments"))
+            else connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments"))
+        },
         changed = changed, media = media?.let(::Media),
     )
+
+    /** A Google search with your own Gemini key, or null without one. */
+    private fun searcher(): ((String) -> Web.Found)? = providers.gemini()?.let { (one, key) ->
+        { query ->
+            finder.search(query, key, one.model).also { found -> found.usage?.let { habits.spent("", Model.host(one.address), one.model, it, JSONObject()) } }
+        }
+    }
+
+    /** How fast to read aloud, beside the usual speed. */
+    fun pace(): Float = when (habits.pace) {
+        "slow" -> 0.85f
+        "fast" -> 1.2f
+        else -> 1f
+    }
 
     /** For the app: a SKILL.md that you chose from your files. */
     fun addSkill(text: String): Answer = try {
@@ -109,6 +138,7 @@ class Phone(
                     "tokens" to week.getLong("sent") + week.getLong("got"), "facts" to mine.getJSONArray("facts").length(),
                     "style" to listOfNotNull(mine.text("language"), "Your own".takeIf { mine.text("manner") != null }).joinToString(", ").ifEmpty { "Default" },
                     "always_ask" to habits.alwaysAsk, "connections" to connections.names().size, "skills" to skills.names().size,
+                    "hands" to habits.hands, "reminders" to reminders.all().size,
                     "voice" to if (speaker() != null) "Supertonic" else "Phone's own",
                 )
             }
@@ -118,6 +148,15 @@ class Phone(
                 method == "PUT" -> habits.change(data)
                 else -> habits.page()
             }
+            "reminders" -> {
+                if (method == "DELETE") reminders.remove(id!!.toLong())
+                if (method == "POST") reminders.add(data.text("text").orEmpty(), reminders.time(data.text("time"), null), data.optBoolean("daily"))
+                return json("reminders" to list(reminders.all()))
+            }
+            "abilities" -> return json(
+                "on" to habits.hands,
+                "items" to list(hands.all().map { json("name" to it.name, "title" to it.title, "about" to it.about, "asks" to !it.reads) }),
+            )
             "usage" -> return if (id == null) habits.usage(query["days"]?.toIntOrNull() ?: 7) else habits.usage(id)
             "skills" -> return when {
                 id == "look" -> plugins.look(data.text("link").orEmpty())
@@ -150,8 +189,12 @@ class Phone(
                 return json("events" to list(events))
             }
             "conversations" -> return when {
-                id == null -> json("conversations" to list(store.chats()))
-                method == "DELETE" -> ok.also { store.removeChat(id) }
+                id == null -> json("conversations" to list(store.chats(query["q"].orEmpty())))
+                method == "DELETE" -> ok.also {
+                    val kept = store.messages(id).mapNotNull { it.text("image") }
+                    store.removeChat(id)
+                    kept.forEach { name -> photo(name)?.delete() }
+                }
                 method == "PATCH" -> store.changeChat(id, data)
                 else -> json("conversation" to store.chat(id), "messages" to list(store.messages(id)))
             }
@@ -221,14 +264,25 @@ class Phone(
         )
     }
 
+    /** Removes photos that no message holds, once they're a day old. */
+    fun tidyPhotos() {
+        val kept = store.photos()
+        photos?.listFiles()?.filter { it.name !in kept && it.lastModified() < clock() - 86_400_000 }?.forEach { it.delete() }
+    }
+
+    /** A photo that the app saved, and nothing else. */
+    private fun photo(name: String): File? = photos?.takeIf { PHOTO.matches(name) }?.resolve(name)?.takeIf { it.isFile }
+
     /** Sends "start", the words as they come, and "done". */
     private fun chat(data: JSONObject, stopped: () -> Boolean, send: (JSONObject) -> Unit) {
-        val message = data.text("message")?.trim()?.take(8_000).orEmpty().ifEmpty { throw Problem("Write a message first.") }
+        val old = data.long("retry_of")
+        val picture = data.text("image")?.also { if (photo(it) == null) throw Problem("That photo isn't there any more. Add it again.") }
+        val message = data.text("message")?.trim()?.take(8_000).orEmpty()
+            .ifEmpty { if (picture != null) "What is in this photo?" else throw Problem("Write a message first.") }
         val begun = System.nanoTime()
         val made = data.text("conversation_id") == null
         val chatId = store.openChat(data.text("conversation_id"), data.text("channel"), message)
-        val old = data.long("retry_of")
-        val question = old?.let { store.question(chatId, it) } ?: store.say(chatId, "user", message, data.long("reply_to"))
+        val question = old?.let { store.question(chatId, it) } ?: store.say(chatId, "user", message, data.long("reply_to"), image = picture)
         val goals = goals(message)
         val chosen = if (goals == null) providers.current() else null
         // A job needs Mika. Without it, the screen offers to connect.
@@ -254,7 +308,11 @@ class Phone(
                 chosen != null -> {
                     val all = store.messages(chatId).takeWhile { it.getLong("id") <= question }
                     val shared = data.optJSONArray("share")?.let { ids -> (0 until ids.length()).map { ids.getString(it) } }.orEmpty().toSet()
-                    val context = Talk.context(all, jobs.of(chatId), shared, mika() != null, LocalDate.now().toString(), connections.names(), skills.names(), habits.manner, habits.language, habits.remembered(), habits.thrifty)
+                    val context = Talk.context(
+                        all, jobs.of(chatId), shared, mika() != null, LocalDateTime.now().format(NOW), connections.names(), skills.names(), habits.manner, habits.language,
+                        habits.remembered(), habits.thrifty, habits.hands,
+                        photo = { name -> photo(name)?.let { Base64.getEncoder().encodeToString(it.readBytes()) } },
+                    )
                     near = context.near
                     if (shared.isNotEmpty()) route += Talk.FROM_RESULT
                     val onText = { text: String ->
@@ -314,9 +372,11 @@ class Phone(
 
         start()
         old?.let { store.forgetAnswer(chatId, it) }
+        // Google asks that a search stays one tap away.
+        val searches = thought?.queries.orEmpty().joinToString("") { "\n\n[See \"${it.replace("[", "").replace("]", "")}\" on Google](https://www.google.com/search?q=${URLEncoder.encode(it, "UTF-8")})" }
         val ms = (System.nanoTime() - begun) / 1_000_000
         val used = listOfNotNull(instead?.let { "$INSTEAD$it" }) + thought?.used.orEmpty()
-        val answerId = store.say(chatId, "assistant", said, route = route, ms = ms, used = used)
+        val answerId = store.say(chatId, "assistant", said + searches, route = route, ms = ms, used = used)
         reaction?.let { store.sallyReacts(chatId, question, it) }
         val channel = store.chat(chatId).getString("channel")
         if (!nobody) goals?.forEach { jobs.add(it, Jobs.MIKA, channel, chatId, answerId, alwaysAsk = habits.alwaysAsk) }
@@ -327,7 +387,7 @@ class Phone(
 
         send(
             json(
-                "type" to "done", "answer" to said, "message_id" to answerId, "conversation_id" to chatId,
+                "type" to "done", "answer" to said + searches, "message_id" to answerId, "conversation_id" to chatId,
                 "route" to route, "elapsed_ms" to ms, "trace" to null, "user_message_id" to question, "reaction" to reaction,
                 "used" to list(used),
             ),
@@ -342,6 +402,8 @@ class Phone(
     private class Thought(
         val reply: Model.Reply, val jobs: List<String>, val reaction: String?,
         val asked: List<Pair<Connections.Tool, JSONObject>>, val used: List<String>, val strange: Boolean,
+        /** What was searched on Google. */
+        val queries: List<String>,
     )
 
     /**
@@ -353,9 +415,13 @@ class Phone(
     ): Thought {
         val model = providers.model(one)
         // With one of Mika's results in view, the model gets no tools at all.
-        val alone = context.tools.isEmpty()
-        var tools = if (alone) emptyList() else connections.fitting(words)
-        var own = context.tools + if (!alone && connections.count() > tools.size) setOf(Model.Tool.FIND) else emptySet()
+        val alone = context.reading
+        val mine = if (alone || !habits.hands) emptyList() else hands.offered(words, habits.thrifty)
+        val theirs = if (alone) emptyList() else connections.fitting(words)
+        var tools = mine + theirs
+        var own = context.tools + if (!alone && connections.count() > theirs.size) setOf(Model.Tool.FIND) else emptySet()
+        val links = mutableSetOf<String>()
+        val queries = mutableListOf<String>()
         val turns = context.turns.toMutableList()
         val jobs = mutableListOf<String>()
         val asked = mutableListOf<Pair<Connections.Tool, JSONObject>>()
@@ -375,7 +441,7 @@ class Phone(
             for (fact in reply.facts) if (seen == null && runCatching { habits.remember(fact) }.getOrDefault(false)) used += "$REMEMBERED$fact"
             reaction = reaction ?: reply.reaction
             jobs += reply.jobs
-            val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null)
+            val done = Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null, queries.distinct())
             if (reply.stopped || reply.wants.isNotEmpty() || reply.uses.isEmpty()) return done
 
             var more = tools
@@ -386,7 +452,7 @@ class Phone(
                     use.name == Model.Tool.FIND.called -> {
                         looked = true
                         val fits = connections.fitting(use.details?.text("need").orEmpty())
-                        more = (more + fits).distinctBy { it.id }.takeLast(MOST_TOOLS)
+                        more = mine + (more.filter { it.server != Hands.SERVER } + fits).distinctBy { it.id }.takeLast(MOST_TOOLS)
                         if (fits.isEmpty()) "No connected service has a tool for that." else "Now you can use: " + fits.joinToString { "${it.serverName}: ${it.title}" }
                     }
                     use.name == Model.Tool.OPEN.called -> {
@@ -399,8 +465,18 @@ class Phone(
                     use.name == Model.Tool.KEEP.called -> (if (seen == null) "Remembered." else "Not now.").also { looked = reply.text.isEmpty() }
                     tool == null -> "The app showed this to the user. Nothing has been done yet."
                     use.details == null -> "Those details weren't valid JSON. Nothing was done.".also { looked = true }
+                    tool.server == Hands.SERVER && !habits.alwaysAsk && hands.runsNow(tool.name, use.details, words, links, seen, context.near) -> {
+                        if (stopped()) "Stopped." else {
+                            looked = true
+                            using(tool.title)
+                            val result = hands.use(tool.name, use.details, links, queries)
+                            if (!result.wrong) used += tool.title
+                            if (tool.name == "read_web_page" || tool.name == "search_web") seen = Hands.WEB
+                            (if (result.wrong) "It didn't work. " else "") + "<result>\n" + result.text.take(MOST_RESULT).replace(Regex("</?result>"), "") + "\n</result>"
+                        }
+                    }
                     // One service's words mustn't send anything to another by themselves.
-                    !tool.reads || habits.alwaysAsk || (seen != null && seen != tool.server) -> {
+                    tool.server == Hands.SERVER || !tool.reads || habits.alwaysAsk || (seen != null && seen != tool.server) -> {
                         if (asked.size < 3) asked += tool to use.details
                         "It waits for the user, who sees it with a button to allow it. It has NOT run."
                     }
@@ -422,7 +498,7 @@ class Phone(
             }
             // Only an emoji came, so ask once more for the words.
             val silent = reply.text.isEmpty() && jobs.isEmpty() && asked.isEmpty()
-            if (!looked && !silent) return Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null)
+            if (!looked && !silent) return Thought(reply, jobs.distinct(), reaction, asked, used.distinct(), seen != null, queries.distinct())
             turns += Model.Turn("assistant", "", reply.raw)
             answers.forEach { (use, text) -> turns += Model.Turn("tool", "", json("role" to "tool", "tool_call_id" to use.id, "content" to text)) }
             tools = more
@@ -525,19 +601,23 @@ class Phone(
     /** The key itself never comes back out. */
     private fun about() = json("connected" to (mika() != null), "port" to (store.setting(PORT)?.toIntOrNull() ?: Mika.PORT))
 
-    private companion object {
-        const val PORT = "mika_port"
-        const val VOICE = "voice"
-        const val SPEAKER = "speaker"
-        const val SUPERTONIC = "supertonic"
-        const val ROUNDS = 6
-        const val MOST_TOOLS = 16
-        const val MOST_RESULT = 12_000
-        const val REMEMBERED = "remembered: "
-        const val INSTEAD = "instead of: "
-        const val MOST_SKILL = 24_000
-        const val NO_MODEL = "I can't chat yet: I have no AI model. "
-        val TASK = Regex(
+    companion object {
+        /** The names the app gives photos. */
+        val PHOTO = Regex("[0-9a-f-]{36}\\.jpg")
+
+        private const val PORT = "mika_port"
+        private const val VOICE = "voice"
+        private const val SPEAKER = "speaker"
+        private const val SUPERTONIC = "supertonic"
+        private val NOW: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd, HH:mm (EEEE)", Locale.ENGLISH)
+        private const val ROUNDS = 6
+        private const val MOST_TOOLS = 16
+        private const val MOST_RESULT = 12_000
+        private const val REMEMBERED = "remembered: "
+        private const val INSTEAD = "instead of: "
+        private const val MOST_SKILL = 24_000
+        private const val NO_MODEL = "I can't chat yet: I have no AI model. "
+        private val TASK = Regex(
             "^\\s*(?:/tasks?\\b|(?:please\\s+)?start\\s+(?:a|this|these)\\s+tasks?\\b(?:\\s+to\\b)?)\\s*:?\\s*",
             RegexOption.IGNORE_CASE,
         )

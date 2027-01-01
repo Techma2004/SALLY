@@ -134,6 +134,7 @@ function VoiceChoice({ ask, onError }) {
 /** Everything about Sally's voice, on a page of its own so it's easy to find. */
 export function VoicePage({ ask, onError }) {
   const [aloud, setAloud] = useState(readsAnswers);
+  const [habits, change] = useHabits(onError);
   return (
     <Panel about="How Sally sounds when she reads to you.">
       {CAN_READ && (
@@ -147,6 +148,14 @@ export function VoicePage({ ask, onError }) {
               setAloud(on);
             }}
           />
+          {habits && (
+            <Pick
+              label="Reading speed"
+              value={habits.pace || "normal"}
+              options={[{ value: "slow", label: "Slower" }, { value: "normal", label: "Normal" }, { value: "fast", label: "Faster" }]}
+              onChange={(pace) => change({ pace })}
+            />
+          )}
           <VoiceChoice ask={ask} onError={onError} />
         </>
       )}
@@ -280,6 +289,113 @@ export function AskingPage({ onError }) {
         </ul>
       </section>
       <p className="muted foot">Mika has permissions of its own on this phone. You change those in Mika.</p>
+    </Panel>
+  );
+}
+
+// Something to try for each thing Sally does herself.
+const EXAMPLES = {
+  read_web_page: "What does bbc.com/news say?",
+  search_web: "What is the price of a bag of rice in Uyo today?",
+  calculate: "What is 17% of 48,500?",
+  remind_me: "Remind me to read at 7 tonight, every day.",
+  list_reminders: "What are my reminders?",
+  cancel_reminder: "Remove the reading reminder.",
+  save_note: "Add eggs to my shopping list.",
+  search_notes: "What is on my shopping list?",
+  search_chats: "What did we say about my exam?",
+  phone_status: "How much battery and storage is left?",
+  set_alarm: "Wake me at 6:30.",
+  set_timer: "Set a timer for 25 minutes.",
+  add_event: "Put a study group on my calendar on Friday at 4pm.",
+  write_message: "Write a text to say I'm running late.",
+  write_email: "Write an email to my lecturer asking for the course outline.",
+  call_number: "Call a number I give you.",
+  show_map: "Show me the University of Uyo on the map.",
+  open_app: "Open the camera.",
+  torch: "Turn on the torch.",
+};
+
+export function AbilitiesPage({ onError }) {
+  const [now, setNow] = useState(null);
+  const load = () => api("/abilities").then(setNow, (err) => onError(err.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!now) return <Loading rows={4} />;
+  return (
+    <Panel about="Sally does these herself, without Mika. Just ask in a chat. A photo can go with your message too: tap the picture button by the box.">
+      <Switch
+        label="Let Sally do things herself"
+        about="Off, she only chats"
+        on={now.on}
+        onChange={(hands) => post("/habits", { hands }, "PUT").then(load, (err) => onError(err.message))}
+      />
+      <ul className="rows">
+        {now.items.map((one) => (
+          <li key={one.name}>
+            <p>
+              <strong>{one.title}</strong>
+              <small>&ldquo;{EXAMPLES[one.name]}&rdquo;</small>
+              <small>{one.asks ? "Waits for your button" : "Looks it up at once"}</small>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="muted foot">Searching the web shows up once a Gemini key is saved under Models.</p>
+    </Panel>
+  );
+}
+
+export function RemindersPage({ onError }) {
+  const [list, setList] = useState(null);
+  const [text, setText] = useState("");
+  const [time, setTime] = useState("");
+  const [daily, setDaily] = useState(false);
+  const load = (call) => call.then((data) => setList(data.reminders) ?? true, (err) => onError(err.message));
+  useEffect(() => {
+    load(api("/reminders"));
+  }, []);
+  if (!list) return <Loading rows={3} />;
+
+  return (
+    <Panel about="Sally sends a notification at the time. It may be a few minutes late when the phone sleeps. You can also say “Remind me to…” in a chat.">
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (await load(post("/reminders", { text, time, daily }))) setText("");
+        }}
+      >
+        <label className="field">
+          Remind me to
+          <input value={text} onChange={(event) => setText(event.target.value)} maxLength={300} placeholder="Read for one hour" />
+        </label>
+        <label className="field">
+          When
+          <input type="datetime-local" value={time} onChange={(event) => setTime(event.target.value)} />
+        </label>
+        <Switch label="Every day" about="Tap it, and the words are ready to send to Sally" on={daily} onChange={setDaily} />
+        <div className="actions">
+          <button className="primary" disabled={!text.trim() || !time}>
+            Set reminder
+          </button>
+        </div>
+      </form>
+      {list.length > 0 && (
+        <ul className="rows">
+          {list.map((one) => (
+            <li key={one.id}>
+              <p>
+                {one.text}
+                <small>{one.when}{one.daily ? ", every day" : ""}</small>
+              </p>
+              <button className="icon" onClick={() => load(api(`/reminders/${one.id}`, { method: "DELETE" }))} aria-label={`Remove "${one.text}"`}>
+                <Trash2 size={18} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 }

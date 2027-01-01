@@ -68,9 +68,31 @@ class Store(private val db: Db) {
     fun chat(id: String): JSONObject = db.rows("SELECT * FROM chats WHERE id = ?", id).firstOrNull()?.let(::chat)
         ?: throw Problem("Conversation not found.", 404)
 
+    /** Chats whose title or words hold all of [words]. */
+    fun chats(words: String): List<JSONObject> {
+        val wanted = words(words)
+        if (wanted.isEmpty()) return chats()
+        val held = db.rows("SELECT chat_id, content FROM messages").groupBy({ it.text("chat_id") }, { it.text("content") })
+        return chats().filter { chat ->
+            val all = (chat.getString("title") + " " + held[chat.getString("id")].orEmpty().joinToString(" ")).lowercase()
+            wanted.all { it in all }
+        }
+    }
+
+    /** The newest messages that hold all of [words], each with its chat's title. */
+    fun said(words: String, most: Int = 8): String {
+        val wanted = words(words)
+        if (wanted.isEmpty()) return ""
+        return db.rows("SELECT m.role, m.content, m.created_at, c.title FROM messages m JOIN chats c ON c.id = m.chat_id ORDER BY m.id DESC")
+            .asSequence().filter { row -> row.text("content").orEmpty().lowercase().let { text -> wanted.all { it in text } } }.take(most)
+            .joinToString("\n") { "${it.text("created_at")?.take(10)}, chat \"${it.text("title")}\", ${if (it.text("role") == "user") "the user" else "you"}: ${it.text("content").orEmpty().replace(Regex("\\s+"), " ").take(300)}" }
+    }
+
+    private fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
     fun messages(chatId: String): List<JSONObject> =
         db.rows("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", chatId).map {
-            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "sally_reaction", "route", "elapsed_ms", "used")
+            json(*listOf("id", "role", "content", "created_at", "reply_to", "reaction", "sally_reaction", "route", "elapsed_ms", "used", "image")
                 .map { key -> key to it[key] }.toTypedArray())
                 .put("used", it.text("used")?.let { all -> JSONArray(all) } ?: JSONArray())
         }
@@ -105,12 +127,15 @@ class Store(private val db: Db) {
         return made
     }
 
-    fun say(chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null, ms: Long? = null, used: List<String> = emptyList()): Long {
+    fun say(
+        chatId: String, role: String, content: String, replyTo: Long? = null, route: String? = null, ms: Long? = null, used: List<String> = emptyList(),
+        image: String? = null,
+    ): Long {
         val now = nowText()
         db.run("UPDATE chats SET updated_at = ? WHERE id = ?", now, chatId)
         return db.insert(
-            "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            chatId, role, content, replyTo, route, ms, used.ifEmpty { null }?.let { list(it).toString() }, now,
+            "INSERT INTO messages (chat_id, role, content, reply_to, route, elapsed_ms, used, image, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            chatId, role, content, replyTo, route, ms, used.ifEmpty { null }?.let { list(it).toString() }, image, now,
         )
     }
 
@@ -167,6 +192,18 @@ class Store(private val db: Db) {
         )
         return note(id.toString(), null)
     }
+
+    /** Adds to the note with this title, or starts it. Gives the title. */
+    fun addToNote(title: String, text: String): String {
+        val name = named(title, 120)
+        val old = db.rows("SELECT id, text FROM notes WHERE lower(title) = ? ORDER BY id DESC LIMIT 1", name.lowercase()).firstOrNull()
+        if (old == null) addNote(name, text, false)
+        else db.run("UPDATE notes SET text = ? WHERE id = ?", "${old.text("text")}\n${text.trim()}".takeLast(20_000), old.long("id"))
+        return name
+    }
+
+    /** The photos that messages hold. */
+    fun photos(): Set<String> = db.rows("SELECT image FROM messages WHERE image IS NOT NULL").mapNotNull { it.text("image") }.toSet()
 
     /* ---------- small settings ---------- */
 

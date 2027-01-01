@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, BookOpen, Brain, Cable, BarChart3, ChevronRight, CircleHelp, Download, FileDown, Gauge, Info,
-  MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Volume2, Wrench,
+  ArrowLeft, Bell, BookOpen, Brain, Cable, BarChart3, ChevronRight, CircleHelp, Download, FileDown, Gauge, Info,
+  MessageCircleHeart, Palette, Search, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Volume2, Wand2, Wrench,
 } from "lucide-react";
 import { api, nameOf, post } from "./lib.js";
 import { ACCENTS, LOOKS, useAccent } from "./look.js";
@@ -10,7 +10,7 @@ import { ModelPage } from "./ModelPage.jsx";
 import { HelpPage, MemoryPage, PhoneHelp, SystemPage, ToolsPage } from "./Pages.jsx";
 import { PHONE } from "./phone.js";
 import { AboutPage, BackupPage, NotesPage, SourcesPage, UpdatePage } from "./PhonePages.jsx";
-import { AskingPage, RememberPage, StylePage, UsagePage, VoicePage, short } from "./PhoneSettings.jsx";
+import { AbilitiesPage, AskingPage, RememberPage, RemindersPage, StylePage, UsagePage, VoicePage, short } from "./PhoneSettings.jsx";
 import { SkillsPage } from "./SkillsPage.jsx";
 import { Empty, Loading, Panel, Pick, Sheet } from "./ui.jsx";
 
@@ -26,6 +26,8 @@ const PHONE_GROUPS = [
     ["remember", "Memory", Brain, "What she knows about you in every chat"],
   ]],
   ["What she can use", [
+    ["abilities", "What Sally can do", Wand2, "Search, reminders, alarms and more, done by her"],
+    ["reminders", "Reminders", Bell, "What she'll remind you of, and when"],
     ["mika", "Mika", Smartphone, "The agent on this phone"],
     ["connections", "Connections", Cable, "Services and MCP servers"],
     ["skills", "Skills and plugins", BookOpen, "How you want things done"],
@@ -530,6 +532,8 @@ export function SettingsSheet({
         {panel === "usage" && <UsagePage onError={onError} />}
         {panel === "style" && <StylePage onError={onError} />}
         {panel === "voice" && <VoicePage ask={ask} onError={onError} />}
+        {panel === "abilities" && <AbilitiesPage onError={onError} />}
+        {panel === "reminders" && <RemindersPage onError={onError} />}
         {panel === "remember" && <RememberPage onError={onError} />}
         {panel === "asking" && <AskingPage onError={onError} />}
         {panel === "look" && <div className="panel">{looks}</div>}

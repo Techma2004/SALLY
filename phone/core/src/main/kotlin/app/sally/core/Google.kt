@@ -105,7 +105,15 @@ internal class Google {
                         call.text("id")?.let { answer.put("id", it) }
                         add("user", json("functionResponse" to answer))
                     }
-                    else -> add("user", json("text" to text))
+                    else -> {
+                        val parts = message.optJSONArray("content")
+                        if (parts == null) add("user", json("text" to text))
+                        else for (part in parts.objects()) {
+                            val picture = part.optJSONObject("image_url")?.text("url")
+                            if (picture == null) add("user", json("text" to part.text("text").orEmpty()))
+                            else add("user", json("inlineData" to json("mimeType" to "image/jpeg", "data" to picture.substringAfter("base64,"))))
+                        }
+                    }
                 }
             }
             if (contents.firstOrNull()?.text("role") == "model") {

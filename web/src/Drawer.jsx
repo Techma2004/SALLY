@@ -1,10 +1,11 @@
+import { useEffect, useState } from "react";
 import {
   Ellipsis, ListChecks, MessageSquare, NotebookText, Pin,
   Plus, Settings2, SquarePen, Waypoints,
 } from "lucide-react";
 import { MAIN } from "./useChat.js";
-import { when } from "./lib.js";
-import { HERE } from "./phone.js";
+import { api, when } from "./lib.js";
+import { HERE, PHONE } from "./phone.js";
 import { Mark } from "./ui.jsx";
 
 const SCREENS = [
@@ -72,6 +73,19 @@ export function Side({
     ...inChannel.filter((entry) => entry.pinned),
     ...inChannel.filter((entry) => !entry.pinned),
   ];
+  // On the phone, chats can be searched by their title or anything said in them.
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    if (!query.trim()) return setFound(null);
+    let late = false;
+    api(`/conversations?q=${encodeURIComponent(query)}`).then(
+      (data) => late || setFound(data.conversations),
+      () => late || setFound([]),
+    );
+    return () => (late = true);
+  }, [query, chat.chats]);
+  const shown = found ?? listed;
   const here = chat.channels.find((item) => item.id === chat.channel);
   const at = (event) => event.currentTarget.getBoundingClientRect();
 
@@ -139,16 +153,26 @@ export function Side({
 
         <section>
           <header>
-            <h2>Chats in {here?.name || "Main"}</h2>
+            <h2>{found ? "Chats found" : `Chats in ${here?.name || "Main"}`}</h2>
             <button className="icon" onClick={onNew} aria-label="New chat" title="New chat">
               <SquarePen size={18} />
             </button>
           </header>
-          {listed.length === 0 && (
-            <p className="muted">Nothing here yet. Your chats stay on your own {HERE}.</p>
+          {PHONE && chat.chats.length > 0 && (
+            <input
+              type="search"
+              className="find"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search all chats"
+              aria-label="Search all chats"
+            />
+          )}
+          {shown.length === 0 && (
+            <p className="muted">{found ? "No chat has those words." : `Nothing here yet. Your chats stay on your own ${HERE}.`}</p>
           )}
           <ul className="chats">
-            {listed.map((entry) => (
+            {shown.map((entry) => (
               <li key={entry.id}>
                 <div className={entry.id === chat.id ? "row current" : "row"}>
                   <button

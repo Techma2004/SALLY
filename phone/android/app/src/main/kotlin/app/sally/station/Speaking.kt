@@ -25,7 +25,7 @@ class Speaking(private val folder: File) {
     private var speaker: String? = null
 
     /** [done] after the last word. [failed] when this phone can't run the voice. Neither after stop(). */
-    fun say(text: String, who: String, done: () -> Unit, failed: () -> Unit) {
+    fun say(text: String, who: String, pace: Float, done: () -> Unit, failed: () -> Unit) {
         val mine = stop()
         work.execute {
             if (turn.get() != mine) return@execute
@@ -38,7 +38,7 @@ class Speaking(private val folder: File) {
                 var written = 0
                 ReadAhead(voice.sampleRate) { turn.get() != mine }.read(
                     Supertonic.pieces(text),
-                    make = { piece, steps -> voice.say(piece, steps = steps) },
+                    make = { piece, steps -> voice.say(piece, steps = steps, speed = Supertonic.SPEED * pace) },
                 ) { sound ->
                     // Ahead of the threads making the sound, so the speaker isn't kept waiting.
                     Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
