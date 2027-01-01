@@ -22,6 +22,35 @@ You ask. She hands the work to the right agent, and waits for your button before
 
 </div>
 
+## Sally on Android
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/screenshots/1-chat.png" width="240" alt="Chat with Sally. She can react to your message with an emoji."><br>
+      <sub>Chat with Sally. She can react to your message with an emoji.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/screenshots/2-answers.png" width="240" alt="Answers come with steps and lists."><br>
+      <sub>Answers come with steps and lists.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/screenshots/3-job-working.png" width="240" alt="When something needs your phone, Sally hands Mika a job. You can stop it."><br>
+      <sub>When something needs your phone, Sally hands Mika a job. You can stop it.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/screenshots/4-job-done.png" width="240" alt="The result comes back in the chat. Here Mika turned on Do Not Disturb."><br>
+      <sub>The result comes back in the chat. Here Mika turned on Do Not Disturb.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/screenshots/5-tasks.png" width="240" alt="Every job is kept on the Tasks page."><br>
+      <sub>Every job is kept on the Tasks page.</sub>
+    </td>
+  </tr>
+</table>
+
 ## What Sally does today
 
 ### On Android
