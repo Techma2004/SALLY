@@ -5,6 +5,7 @@ import { ChatPage } from "./Chat.jsx";
 import { MikaSheet } from "./Connect.jsx";
 import { WorkerSheet } from "./ConnectWorker.jsx";
 import { Bar, Side } from "./Drawer.jsx";
+import { useNews } from "./news.js";
 import { SettingsSheet } from "./Settings.jsx";
 import { SavedSheet } from "./Saved.jsx";
 import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
@@ -372,6 +373,8 @@ function App() {
     if (!ready || !incoming) return;
     setIncoming(null);
     const { text, action } = incoming;
+    // The notification about a new version.
+    if (action === "updates") return openSettings("updates");
     // A new chat starts only when Sally is free to leave this one.
     if (action && !chat.busy) {
       chat.blank();
@@ -486,6 +489,8 @@ function App() {
 
   /* ---------- settings ---------- */
 
+  const news = useNews(health?.version, `${settings.open} ${settings.panel}`);
+
   const openSettings = (panel = "") => setSettings({ open: true, panel });
   const closeSettings = () => setSettings((now) => ({ ...now, open: false }));
 
@@ -586,6 +591,7 @@ function App() {
           onNew={startNew}
           onChatMenu={(entry, at) => chatMenu(entry, at, false)}
           onSettings={() => openSettings()}
+          fresh={news.any}
           hidden={phone && !drawer}
         />
 
@@ -674,6 +680,7 @@ function App() {
           onError={setError}
           stats={stats}
           health={health}
+          news={news}
           online={online}
           onRefresh={reconnect}
           mika={mika}

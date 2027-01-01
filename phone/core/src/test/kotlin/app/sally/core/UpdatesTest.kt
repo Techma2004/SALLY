@@ -8,6 +8,8 @@ import java.security.MessageDigest
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlin.test.assertNull
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +37,41 @@ class UpdatesTest {
     })
 
     @AfterTest fun close() { server.stop(0); folder.deleteRecursively() }
+
+    private fun installer() = object : Installer {
+        override fun problem(file: File, code: Int) = refusal
+        override fun open(file: File) = "opened"
+    }
+
+    @Test
+    fun `it looks once a day, tells you once, and remembers what it saw`() {
+        var now = 100_000_000L
+        val home = "http://127.0.0.1:${server.address.port}"
+        fun app() = Updates(home, 200, "0.2.0", File(folder, "update"), installer(), File(folder, "wishes.json")) { now }
+        val first = app()
+        offer()
+        assertEquals("0.2.1", first.look())
+        assertEquals("found", first.now().getString("state"))
+        assertNull(first.look())
+
+        // Started again: still there, and still told.
+        val again = app()
+        assertEquals("found", again.now().getString("state"))
+        now += 25 * 60 * 60 * 1000L
+        assertNull(again.look())
+    }
+
+    @Test
+    fun `a look you did not ask for stays quiet when it fails or is switched off`() {
+        assertNull(updates.look())
+        assertEquals("idle", updates.now().getString("state"))
+        assertTrue(updates.now().isNull("problem"))
+
+        updates.choose(json("tell" to false))
+        offer()
+        assertNull(updates.look())
+        assertEquals("idle", updates.now().getString("state"))
+    }
 
     private fun offer(code: Int = 201, file: String = "sally-0.2.1.apk", bytes: ByteArray = app, change: (JSONObject) -> Unit = {}) {
         val sha = MessageDigest.getInstance("SHA-256").digest(app).joinToString("") { "%02x".format(it) }

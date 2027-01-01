@@ -14,6 +14,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+/** On the notification about a new version: the page that it opens. */
+const val PAGE = "page"
+
 /** Keeps the jobs moving, with or without a screen, and tells you about them. */
 class SallyApp : Application() {
     lateinit var phone: Phone
@@ -21,6 +24,9 @@ class SallyApp : Application() {
 
     lateinit var updates: Updates
         private set
+
+    /** Copies of the files that jobs made. */
+    val media by lazy { filesDir.resolve("media") }
 
     /** The open screen, if there is one. */
     @Volatile var screen: MainActivity? = null
@@ -35,10 +41,11 @@ class SallyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        notices.deleteNotificationChannel("update")
         notices.createNotificationChannels(
             listOf(
                 NotificationChannel(WORK, "Jobs under way", NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel(UPDATE, "New versions of Sally", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(UPDATE, "New versions of Sally", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(NEWS, "Jobs that need you or ended", NotificationManager.IMPORTANCE_HIGH),
             ),
         )
@@ -46,8 +53,11 @@ class SallyApp : Application() {
             BuildConfig.UPDATES, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
             cacheDir.resolve("update"), AndroidInstaller(this), filesDir.resolve("updates.json"),
         )
-        phone = Phone(PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed, build = BuildConfig.BUILD, autoChanged = { UpdateJob.plan(this, it) })
-        UpdateJob.plan(this, updates.auto)
+        phone = Phone(
+            PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed, build = BuildConfig.BUILD,
+            autoChanged = { UpdateJob.plan(this, updates) }, media = media,
+        )
+        UpdateJob.plan(this, updates)
         wake()
     }
 
@@ -92,10 +102,18 @@ class SallyApp : Application() {
         notices.activeNotifications.filter { it.tag != null }.forEach { notices.cancel(it.tag, it.id) }
     }
 
-    /** Downloaded by itself and checked. Only you can install it. */
+    /** A newer Sally is out. With Sally open, Settings shows it instead. Only you can install it. */
     fun tellUpdate(version: String) {
         if (screen?.visible == true) return
-        notices.notify(1, notice(UPDATE, "Sally $version is ready", "Tap, then open Settings, App updates to install it").setAutoCancel(true).build())
+        val ready = updates.now().optString("state") == "ready"
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java).putExtra(PAGE, "updates"), PendingIntent.FLAG_IMMUTABLE,
+        )
+        notices.notify(
+            1,
+            notice(UPDATE, "Sally $version is ${if (ready) "ready to install" else "out"}", "Tap to see what's new")
+                .setContentIntent(open).setAutoCancel(true).build(),
+        )
     }
 
     fun workNotice(): Notification = notice(WORK, "Sally is following your jobs", "Tap to see them").setOngoing(true).build()
@@ -112,6 +130,6 @@ class SallyApp : Application() {
     companion object {
         private const val WORK = "work"
         private const val NEWS = "news"
-        private const val UPDATE = "update"
+        private const val UPDATE = "versions"
     }
 }

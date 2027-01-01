@@ -152,6 +152,10 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at TEXT NOT NULL);
             CREATE TABLE wishes (key TEXT PRIMARY KEY, value TEXT NOT NULL)
             """,
+            // The files that a job made: their names and where Mika has them.
+            """
+            ALTER TABLE jobs ADD COLUMN files TEXT
+            """,
         )
     }
 }

@@ -35,6 +35,7 @@ class Updates(
     private val folder: File,
     private val installer: Installer,
     private val wishes: File = File(folder.path + ".json"),
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private class Found(val code: Int, val name: String, val file: String, val size: Long, val sha256: String, val news: JSONArray, val notes: JSONArray)
 
@@ -58,6 +59,16 @@ class Updates(
                 state = "ready"
             }
         }
+        // Seen earlier and not downloaded: Settings still says it's there.
+        if (found == null) {
+            runCatching {
+                val was = read(chosen.getJSONObject("latest"))
+                if (was.code > code) {
+                    found = was
+                    state = "found"
+                }
+            }
+        }
     }
 
     /** idle, current, found, downloading, ready or failed. */
@@ -65,20 +76,23 @@ class Updates(
     fun now(): JSONObject = json(
         "version" to name, "state" to state, "problem" to problem, "word" to word,
         "found" to found?.let { json("version" to it.name, "size" to it.size, "news" to it.news, "notes" to it.notes) },
-        "had" to had, "from" to from, "auto" to auto, "mirrored" to mirrored,
+        "had" to had, "from" to from, "auto" to auto, "tell" to tell, "mirrored" to mirrored,
         "mirrors" to list(mirrors().map { json("name" to it.name, "address" to it.address) }), "last" to host(home),
     )
 
     /** Looks once a day and downloads on Wi-Fi. Off until you want it. */
     val auto get() = synchronized(this) { chosen.optBoolean("auto") }
+
+    /** Looks once a day and says when there's a newer Sally. On until you switch it off. */
+    val tell get() = synchronized(this) { chosen.optBoolean("tell", true) }
     private val mirrored get() = chosen.optBoolean("mirrored")
     private fun mirrors(): List<Mirror> =
         chosen.optJSONArray("mirrors")?.objects()?.map { Mirror(it.getString("name"), it.getString("address")) } ?: PRESETS
 
-    /** Changes "auto", "mirrored" or the whole list of "mirrors", in the order to try them. */
+    /** Changes "auto", "tell", "mirrored" or the whole list of "mirrors", in the order to try them. */
     @Synchronized
     fun choose(data: JSONObject): JSONObject {
-        for (key in listOf("auto", "mirrored")) if (data.has(key)) chosen.put(key, data.getBoolean(key))
+        for (key in listOf("auto", "tell", "mirrored")) if (data.has(key)) chosen.put(key, data.getBoolean(key))
         data.optJSONArray("mirrors")?.let { all ->
             if (all.length() > 10) throw Problem("Ten mirrors is the most.")
             val clean = all.objects().map { one ->
@@ -115,6 +129,58 @@ class Updates(
         return synchronized(this) { found?.name.takeIf { state == "ready" } }
     }
 
+    /**
+     * The look that needs no button, at most once a day. With auto-update on it also
+     * downloads. The first time it finds a version, it gives its number, so you're
+     * told once. Null the rest of the time.
+     */
+    fun look(): String? {
+        val version = when {
+            auto -> byItself()
+            tell -> quietly()
+            else -> null
+        } ?: return null
+        synchronized(this) {
+            if (chosen.optString("told") == version) return null
+            chosen.put("told", version)
+            keep()
+        }
+        return version
+    }
+
+    /** Looks without saying anything when it can't, so the page never shows a fault you didn't ask for. */
+    private fun quietly(): String? {
+        synchronized(this) {
+            if (state == "downloading" || state == "ready") return null
+            if (clock() - chosen.optLong("looked") < A_DAY) return found?.name
+        }
+        val next = runCatching { ask() }.getOrNull() ?: return null
+        synchronized(this) {
+            if (state == "downloading" || state == "ready") return null
+            take(next)
+            return found?.name
+        }
+    }
+
+    private fun ask(): Found = read(JSONObject(open("$home/update.json").use { it.inputStream.readBytes().decodeToString() }))
+
+    /** Keeps what the update list said. Never an older one: Android would refuse it, and the data may be too new for it. */
+    private fun take(next: Found): Unit = synchronized(this) {
+        found = next.takeIf { it.code > code }
+        had = 0
+        chosen.put("looked", clock())
+        if (found == null) chosen.remove("latest") else chosen.put("latest", told(next))
+        keep()
+        state = if (found == null) "current" else "found"
+        problem = null
+        word = null
+    }
+
+    private fun told(one: Found) = json(
+        "code" to one.code, "version" to one.name, "file" to one.file, "size" to one.size,
+        "sha256" to one.sha256, "news" to one.news, "notes" to one.notes,
+    )
+
     private fun read(told: JSONObject) = Found(
         told.getInt("code"), told.getString("version"), told.getString("file"), told.getLong("size"),
         told.getString("sha256").lowercase(), told.getJSONArray("news"), told.optJSONArray("notes") ?: JSONArray(),
@@ -123,7 +189,7 @@ class Updates(
     fun check(): JSONObject {
         if (busy()) return now()
         val next = try {
-            read(JSONObject(open("$home/update.json").use { it.inputStream.readBytes().decodeToString() }))
+            ask()
         } catch (error: Missing) {
             return set("idle", "There are no updates to look at yet.")
         } catch (error: IOException) {
@@ -131,13 +197,9 @@ class Updates(
         } catch (error: Exception) {
             return set("idle", "The update list can't be read right now. Try again later.")
         }
-        synchronized(this) {
-            // Never an older one: Android would refuse it, and the data may be too new for it.
-            found = next.takeIf { it.code > code }
-            had = 0
-        }
         folder.deleteRecursively()
-        return set(if (next.code > code) "found" else "current")
+        take(next)
+        return now()
     }
 
     /** Starts the download and returns at once. now() says how far it is. */
@@ -212,12 +274,7 @@ class Updates(
         if (had < wanted.size) throw IOException("short")
         if (hash(file) != wanted.sha256) return "The file arrived damaged, so it was thrown away. Try again."
         installer.problem(file, wanted.code)?.let { return it }
-        File(folder, KEPT).writeText(
-            json(
-                "code" to wanted.code, "version" to wanted.name, "file" to wanted.file, "size" to wanted.size,
-                "sha256" to wanted.sha256, "news" to wanted.news, "notes" to wanted.notes,
-            ).toString(),
-        )
+        File(folder, KEPT).writeText(told(wanted).toString())
         return null
     }
 
@@ -271,6 +328,7 @@ class Updates(
         val SHA = Regex("[0-9a-f]{64}")
         val ADDRESS = Regex("https://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?/")
         const val KEPT = "ready.json"
+        const val A_DAY = 20 * 60 * 60 * 1000L // A little short, so a daily look is never skipped.
         // Public copies of GitHub's downloads, run by others. The list is from Mika's UpdateMirrors.kt, Apache-2.0: see phone/licences/mika.txt.
         // They are used only when you switch mirrors on.
         val PRESETS = listOf(

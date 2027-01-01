@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUp, ChevronDown, Hand, ListFilter, ListPlus, MessageSquare, RotateCcw, Search, Square, Trash2,
 } from "lucide-react";
+import { Files } from "./Files.jsx";
 import { clock, isFresh, post, took, when } from "./lib.js";
 import { PHONE } from "./phone.js";
 import { Rich } from "./Rich.jsx";
@@ -306,6 +307,7 @@ export function TaskCard({ task, full, onOpen, onStop, onDecide, onAnswer, onChe
         </div>}
       </div>
       {whole && <Start text={task.result} onOpen={() => onOpen(task)} />}
+      {full && <Files task={task} />}
       {task.state === "asking" && (
         <div className="branch">
           <PermissionCard task={task} onDecide={onDecide} onAnswer={onAnswer} />
@@ -384,6 +386,7 @@ export function TaskDetail({
           <Rich text={task.error || task.result} />
         </section>
       )}
+      <Files task={task} />
 
       <section>
         <h2>Steps</h2>

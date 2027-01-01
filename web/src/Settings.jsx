@@ -240,7 +240,7 @@ function Row({ Icon, title, hint, value, onClick }) {
  */
 export function SettingsSheet({
   open, panel, setPanel, onClose, look, setLook, motion, setMotion, notice, ask, onError,
-  stats, health, online, onRefresh, onTry, busy, commands, mika, onMika, model, onModel,
+  stats, health, online, onRefresh, onTry, busy, commands, mika, onMika, model, onModel, news,
 }) {
   const settings = useSettings({ open, ask, onError });
   const { data, draft, setDraft, note, saving, restarting, changes } = settings;
@@ -354,6 +354,7 @@ export function SettingsSheet({
     mika: mika?.connected ? "Connected" : "Not connected",
     look: LOOKS.find(([key]) => key === look)?.[1],
     about: health?.version,
+    ...(news?.waiting && { updates: "New version" }),
     ...(sums && {
       usage: sums.tokens ? `${short(sums.tokens)} this week` : "None yet",
       style: sums.style,
@@ -364,8 +365,33 @@ export function SettingsSheet({
     }),
   };
 
+  const highlights = (news?.waiting?.notes?.[0]?.added || news?.waiting?.news || []).slice(0, 3);
+
   const phoneHome = (
     <>
+      {news?.waiting && (
+        <section className="news">
+          <h3>Sally {news.waiting.version} is here</h3>
+          <ul className="bullets">
+            {highlights.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <div className="actions">
+            <button className="primary small" onClick={() => show("updates")}>See what&rsquo;s new</button>
+          </div>
+        </section>
+      )}
+      {news?.note && !news.waiting && (
+        <section className="news">
+          <h3>New in Sally {news.note.version}</h3>
+          <ul className="bullets">
+            {news.note.added?.slice(0, 3).map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <div className="actions">
+            <button className="primary small" onClick={() => { news.got(); show("notes"); }}>See everything</button>
+            <button className="secondary small" onClick={news.got}>Got it</button>
+          </div>
+        </section>
+      )}
       {PHONE_GROUPS.map(([name, pages]) => (
         <section key={name || "about"}>
           {name && <h3>{name}</h3>}

@@ -1,6 +1,8 @@
 package app.sally.core
 
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import kotlin.concurrent.thread
@@ -19,6 +21,7 @@ class Jobs(
     private val clock: () -> Long = System::currentTimeMillis,
     private val use: (call: JSONObject) -> Mcp.Result = { throw LinkTrouble.Failed("Nothing is connected.") },
     private val changed: (job: JSONObject, before: String?) -> Unit = { _, _ -> },
+    private val media: Media? = null,
 ) {
     // How each job's line to Mika is doing. Gone after a restart, which only
     // means Sally looks again at once.
@@ -141,8 +144,32 @@ class Jobs(
     fun forget(id: String) {
         if (row(id)["state"] in ACTIVE) throw Problem("This job is still under way.")
         db.run("DELETE FROM steps WHERE job_id = ?", id)
-        set(id, "result" to null, "error" to null, "waiting" to null)
+        media?.delete(id)
+        set(id, "result" to null, "error" to null, "waiting" to null, "files" to null)
     }
+
+    /** One of a job's files, and what it's called. Null when Sally has no copy. */
+    fun file(id: String, number: Int): Pair<File, String>? {
+        val made = synchronized(this) { made(row(id)) }.getOrNull(number) ?: return null
+        return media?.file(id, number)?.let { it to made.name }
+    }
+
+    /** Asks Mika once more for the files that didn't arrive. */
+    fun fetch(id: String) {
+        val job = synchronized(this) { row(id) }
+        if (job["state"] != "done") throw Problem("This job has no files to get.")
+        val link = mika() ?: throw Problem("Mika isn't connected. Connect it, then try again.")
+        if (!bring(id, made(job), link)) throw Problem("Mika couldn't send it. Open Mika, then try again.")
+        synchronized(this) { set(id) }
+    }
+
+    /** True when every file is here. */
+    private fun bring(id: String, made: List<MadeFile>, link: Mika): Boolean =
+        made.take(Media.MOST_FILES).mapIndexed { number, one -> media?.fetch(id, number, one, link) == true }.all { it }
+
+    private fun made(row: Map<String, Any?>): List<MadeFile> =
+        row.text("files")?.let { JSONArray(it).objects() }.orEmpty()
+            .map { MadeFile(it.getString("id"), it.getString("name"), it.getLong("size"), it.text("sha256")) }
 
     /** Looks at everything again now: you opened the app, or tapped "Check again". */
     @Synchronized
@@ -279,9 +306,22 @@ class Jobs(
         val stopping = job["stop_asked"] != null
 
         when (look.state) {
-            Look.State.DONE -> synchronized(this) {
-                val late = if (stopping) "It had already finished when you asked it to stop.\n\n" else ""
-                set(id, "state" to "done", "ask" to null, "result" to late + look.result)
+            Look.State.DONE -> {
+                // Outside the lock, because copying a large file takes a while.
+                if (media != null && look.files.isNotEmpty()) {
+                    synchronized(this) { step(id, "Bringing its files into the chat") }
+                    bring(id, look.files, link)
+                }
+                synchronized(this) {
+                    val late = if (stopping) "It had already finished when you asked it to stop.\n\n" else ""
+                    val files = look.files.take(Media.MOST_FILES).map {
+                        json("id" to it.id, "name" to it.name, "size" to it.size, "sha256" to it.sha256)
+                    }
+                    set(
+                        id, "state" to "done", "ask" to null, "result" to late + look.result,
+                        "files" to files.ifEmpty { null }?.let { list(it).toString() },
+                    )
+                }
             }
             Look.State.FAILED -> fail(id, look.error ?: "Mika couldn't finish this.")
             Look.State.STOPPED -> synchronized(this) {
@@ -460,6 +500,14 @@ class Jobs(
             "created_at" to row["created_at"], "updated_at" to row["updated_at"],
             "waiting" to row["waiting"], "waiting_since" to row["waiting_since"],
             "steps" to list(steps.map { json("text" to it["text"], "created_at" to it["created_at"]) }),
+            "files" to list(
+                made(row).mapIndexed { number, one ->
+                    json(
+                        "number" to number, "name" to one.name, "size" to one.size, "kind" to Media.kind(one.name),
+                        "here" to (media?.file(row.text("id")!!, number) != null),
+                    )
+                },
+            ),
         )
     }
 

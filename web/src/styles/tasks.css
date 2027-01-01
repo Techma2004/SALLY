@@ -58,6 +58,20 @@
 /* ---------- groups, and jobs that ended ---------- */
 
 .group { margin-top: 26px; }
+
+/* The files a job made. */
+.made { grid-column: 1 / -1; min-width: 0; margin-top: 12px; }
+.made ul { display: grid; gap: 14px; }
+.made li { min-width: 0; }
+.made img, .made video { display: block; width: 100%; max-height: 420px; object-fit: contain; background: var(--raised); border-radius: 14px; }
+.made audio { display: block; width: 100%; }
+.made-picture { display: block; width: 100%; padding: 0; }
+.made-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.made-row > svg { flex: none; color: var(--muted); }
+.made-row span { flex: 1; min-width: 0; }
+.made-row strong { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.made-row small { color: var(--muted); }
+.made > .secondary { margin-top: 10px; }
 .group > h2 { display: flex; align-items: center; gap: 8px; }
 .group > h2 + .muted { margin-top: 2px; font-size: 15px; }
 .group > h2 > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; }

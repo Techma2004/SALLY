@@ -28,6 +28,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import app.sally.core.Media
 import app.sally.core.Phone
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -38,6 +39,7 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** Shows Sally's own screens, from files inside the app. Nothing comes from the web. */
 class MainActivity : Activity() {
@@ -75,6 +77,12 @@ class MainActivity : Activity() {
 
     private fun receive(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // From the notification about a new version.
+        if (intent.getStringExtra(PAGE) == "updates") {
+            brought = JSONObject().put("action", "updates").toString()
+            run("window.sallyShared?.()")
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
@@ -112,6 +120,11 @@ class MainActivity : Activity() {
         app.clearNews()
         app.phone.jobs.lookNow()
         app.wake()
+        // At most once a day, and only when it's wanted. Settings then says what's new.
+        thread(name = "look for updates") {
+            runCatching { app.updates.look() }
+            run("window.sallyNews?.()")
+        }
     }
 
     override fun onStop() {
@@ -254,6 +267,29 @@ class MainActivity : Activity() {
         }
     }
 
+    /* ---------- files that jobs made ---------- */
+
+    private fun showFile(job: String, number: Int, how: String) {
+        val (_, name) = runCatching { app.phone.jobs.file(job, number) }.getOrNull()
+            ?: return Toast.makeText(this, "Sally doesn't have that file any more.", Toast.LENGTH_LONG).show()
+        // An app file can install things, so Sally leaves it where you can judge it yourself.
+        if (name.endsWith(".apk", ignoreCase = true)) {
+            return Toast.makeText(this, "Sally doesn't open app files. Look in your Downloads.", Toast.LENGTH_LONG).show()
+        }
+        val uri = JobFiles.address(job, number)
+        val type = JobFiles.type(name)
+        val intent = if (how == "share") {
+            Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+        } else {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // The chooser passes the permission on only for what's in the clip.
+        intent.clipData = ClipData.newRawUri(name, uri)
+        runCatching { startActivity(if (how == "share") Intent.createChooser(intent, null) else intent) }
+            .onFailure { Toast.makeText(this, "No app on this phone opens this kind of file.", Toast.LENGTH_LONG).show() }
+    }
+
     private fun answer(id: Int, status: Int, text: String) =
         run("window.sallyAnswer($id, $status, ${JSONObject.quote(text)})")
 
@@ -275,11 +311,11 @@ class MainActivity : Activity() {
     private fun run(script: String) = runOnUiThread { if (!isDestroyed) web.evaluateJavascript(script, null) }
 
     /** Asked once, when the first job starts, because only then does it make sense. */
-    fun askForNotices() {
+    fun askForNotices(again: Boolean = false) {
         if (Build.VERSION.SDK_INT < 33 || !visible) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val kept = getPreferences(MODE_PRIVATE)
-        if (kept.getBoolean("asked", false)) return
+        if (!again && kept.getBoolean("asked", false)) return
         kept.edit().putBoolean("asked", true).apply()
         runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
     }
@@ -430,6 +466,14 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun buzz() = runOnUiThread { web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
+        /** Opens or shares one of a job's files in another app. */
+        @JavascriptInterface
+        fun show(job: String, number: Int, how: String) = runOnUiThread { showFile(job, number, how) }
+
+        /** The page asks to be allowed to notify you, when you switch notices on. */
+        @JavascriptInterface
+        fun notices() = askForNotices(again = true)
+
         @JavascriptInterface
         fun openMika(): Boolean {
             val mika = packageManager.getLaunchIntentForPackage("com.wangzan101.mika") ?: return false
@@ -443,6 +487,7 @@ class MainActivity : Activity() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val url = request.url
             val path = url.path.orEmpty().trimStart('/')
+            if ("${url.scheme}://${url.host}" == HOME && path.startsWith("media/")) return media(path)
             val file = if ("${url.scheme}://${url.host}" == HOME && ".." !in path) {
                 runCatching { assets.open("web/$path") }.getOrNull()
             } else {
@@ -457,6 +502,22 @@ class MainActivity : Activity() {
                 else -> "application/octet-stream"
             }
             return WebResourceResponse(kind, "utf-8", file)
+        }
+
+        /**
+         * A picture, video or sound that a job made. Nothing else is handed to the
+         * page, so a file can never run in it. Android's WebView cuts out the part
+         * a player asks for by itself.
+         */
+        private fun media(path: String): WebResourceResponse {
+            val parts = path.split('/')
+            val found = parts.getOrNull(2)?.toIntOrNull()?.let { app.phone.jobs.runCatching { file(parts[1], it) }.getOrNull() }
+            val type = found?.let { (_, name) -> Media.type(name).takeIf { Media.kind(name) != "file" } }
+            return if (found != null && type != null) {
+                WebResourceResponse(type, null, found.first.inputStream())
+            } else {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
+            }
         }
 
         /** A link leaves Sally and opens in the browser. */

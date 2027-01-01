@@ -103,5 +103,5 @@ object Gate {
     } else {
         "\n\n(From Sally: this job is only for reading or looking something up. If it would need to send, " +
             "post, call, pay, delete, install or change anything, don't. Stop and say what it needs.)"
-    }
+    } + "\n(If the job finds or makes a file for the user, such as a picture, video or recording, share it so Sally can show it.)"
 }

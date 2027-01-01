@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.sql.DriverManager
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -15,6 +16,8 @@ class StandIn(var key: String = "test-key-123") : AutoCloseable {
     val tasks = ConcurrentHashMap<String, JSONObject>()
     val starts = mutableListOf<JSONObject>()
     val answers = mutableListOf<String>()
+    /** What the files of a job hold, by file ID. Sent a few bytes at a time. */
+    val made = ConcurrentHashMap<String, ByteArray>()
     @Volatile var stops = 0
     @Volatile var origins = 0
 
@@ -60,6 +63,15 @@ class StandIn(var key: String = "test-key-123") : AutoCloseable {
         val task = tasks[id] ?: return say(call, 404, "not_found")
         when (path.getOrNull(2)) {
             null -> reply(call, 200, task)
+            "files" -> {
+                val bytes = made[path.getOrNull(3)] ?: return say(call, 404, "not_found")
+                val from = call.requestURI.query.removePrefix("offset=").toInt()
+                val to = minOf(from + 4, bytes.size)
+                reply(
+                    call, 200,
+                    json("offset" to from, "data" to Base64.getEncoder().encodeToString(bytes.copyOfRange(from, to)), "size" to bytes.size),
+                )
+            }
             "answer" -> {
                 if (task.getString("status") != "waiting_for_answer") return say(call, 409, "not_waiting")
                 answers += JSONObject(body).getString("text")

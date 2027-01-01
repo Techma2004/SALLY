@@ -65,7 +65,7 @@ export function Bar({ view, go, needs }) {
  */
 export function Side({
   chat, view, go, needs, state, online, tasks, onChannel, onNewChannel, onChannelMenu,
-  onOpen, onNew, onChatMenu, onSettings, hidden,
+  onOpen, onNew, onChatMenu, onSettings, fresh, hidden,
 }) {
   const inChannel = chat.chats.filter((entry) => (entry.channel || MAIN) === chat.channel);
   const listed = [
@@ -176,6 +176,7 @@ export function Side({
 
       <button className="side-foot" onClick={onSettings}>
         <Settings2 size={20} aria-hidden="true" /> Settings
+        {fresh && <span className="chip">New</span>}
       </button>
     </aside>
   );

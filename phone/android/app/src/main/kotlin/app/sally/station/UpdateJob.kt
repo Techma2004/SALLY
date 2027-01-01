@@ -8,39 +8,47 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import app.sally.core.Updates
 import kotlin.concurrent.thread
 
-/** Once a day on Wi-Fi, when you switched it on: looks for a newer Sally and downloads it. */
+/** Once a day: looks for a newer Sally, tells you, and with auto-update on downloads it on Wi-Fi. */
 class UpdateJob : JobService() {
     override fun onStartJob(job: JobParameters): Boolean {
         val app = application as SallyApp
         thread(name = "update by itself") {
-            runCatching { app.updates.byItself()?.let(app::tellUpdate) }
+            runCatching { app.updates.look()?.let(app::tellUpdate) }
             jobFinished(job, false)
         }
         return true
     }
 
-    /** Wi-Fi went away. Tomorrow is soon enough. */
+    /** The network went away. Tomorrow is soon enough. */
     override fun onStopJob(job: JobParameters) = false
 
     companion object {
-        private const val ID = 2
+        private const val DOWNLOAD = 2
+        private const val LOOK = 3
         private const val DAY = 24 * 60 * 60 * 1000L
 
-        fun plan(context: Context, on: Boolean) {
+        fun plan(context: Context, updates: Updates) {
             val jobs = context.getSystemService(JobScheduler::class.java)
-            if (!on) return jobs.cancel(ID)
-            if (jobs.getPendingJob(ID) != null) return
-            val wifi = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-            jobs.schedule(
-                JobInfo.Builder(ID, ComponentName(context, UpdateJob::class.java))
-                    .setRequiredNetwork(wifi).setRequiresBatteryNotLow(true).setPeriodic(DAY).build(),
-            )
+            // Downloading waits for Wi-Fi. Only looking is tiny, so any connection will do.
+            val wanted = if (updates.auto) DOWNLOAD else if (updates.tell) LOOK else null
+            for (other in listOf(DOWNLOAD, LOOK)) if (other != wanted) jobs.cancel(other)
+            if (wanted == null || jobs.getPendingJob(wanted) != null) return
+
+            val job = JobInfo.Builder(wanted, ComponentName(context, UpdateJob::class.java)).setPeriodic(DAY)
+            if (wanted == DOWNLOAD) {
+                val wifi = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build()
+                job.setRequiredNetwork(wifi).setRequiresBatteryNotLow(true)
+            } else {
+                job.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            }
+            jobs.schedule(job.build())
         }
     }
 }

@@ -21,7 +21,19 @@ fun main() {
         override fun problem(file: File, code: Int) = null
         override fun open(file: File) = "Android asks you next."
     })
-    val phone = Phone(TestDb(), TestVault(), "0.1-try", updates, project = project)
+    val phone = Phone(TestDb(), TestVault(), "0.1-try", updates, project = project, media = createTempDirectory("sally-media").toFile())
+    // A newer version to find, so the screens can show it.
+    HttpServer.create(InetSocketAddress("127.0.0.1", 8771), 0).apply {
+        createContext("/update.json") { call ->
+            val bytes = (
+                """{"code":2,"version":"0.2-try","file":"sally-0.2.apk","size":1,"sha256":"${"0".repeat(64)}",""" +
+                    """"news":["A pretend new thing"]}"""
+                ).toByteArray()
+            call.sendResponseHeaders(200, bytes.size.toLong())
+            call.responseBody.use { it.write(bytes) }
+        }
+        start()
+    }
     thread(isDaemon = true) {
         while (true) Thread.sleep((phone.round() ?: 200).coerceIn(50, 200))
     }

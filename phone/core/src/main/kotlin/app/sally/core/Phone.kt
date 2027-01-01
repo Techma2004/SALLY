@@ -1,6 +1,7 @@
 package app.sally.core
 
 import org.json.JSONObject
+import java.io.File
 import java.net.URLDecoder
 import java.time.LocalDate
 
@@ -31,6 +32,8 @@ class Phone(
     private val autoChanged: (Boolean) -> Unit = {},
     /** Waits before asking a busy model again, in milliseconds. */
     pauses: List<Long> = Model.PAUSES,
+    /** Where the files that jobs made are kept. Without it they stay with Mika. */
+    media: File? = null,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
@@ -44,7 +47,7 @@ class Phone(
     val jobs = Jobs(
         db, ::mika, clock,
         use = { call -> connections.use(call.getString("server"), call.getString("tool"), call.getJSONObject("arguments")) },
-        changed = changed,
+        changed = changed, media = media?.let(::Media),
     )
 
     /** For the app: a SKILL.md that you chose from your files. */
@@ -92,7 +95,7 @@ class Phone(
                     "download" -> page.download()
                     "install" -> page.install()
                     "restore" -> page.restore()
-                    else -> if (method == "PUT") page.choose(data).also { autoChanged(page.auto) } else page.now()
+                    else -> if (method == "PUT") page.choose(data).also { autoChanged(page.auto || page.tell) } else page.now()
                 }
             }
 
@@ -169,6 +172,7 @@ class Phone(
                 id == null -> json("tasks" to list(jobs.all()))
                 id == "check" -> ok.also { jobs.lookNow() }
                 action == "forget" -> ok.also { jobs.forget(id) }
+                action == "fetch" -> ok.also { jobs.fetch(id) }
                 action == "stop" -> ok.also { jobs.stop(id) }
                 action == "decide" -> ok.also { jobs.decide(id, data.text("ask_id").orEmpty(), data.optBoolean("allow")) }
                 action == "answer" -> ok.also { jobs.answer(id, data.text("ask_id").orEmpty(), data.text("text").orEmpty()) }

@@ -1,9 +1,10 @@
 // Settings pages that only the Android app has.
 import { useEffect, useState } from "react";
 import {
-  ArrowDown, ArrowUp, BookOpen, Bug, ChevronRight, Code, Download, Globe, ListChecks, MessagesSquare, Plus, RefreshCw, RotateCcw, Trash2,
+  ArrowDown, ArrowUp, Bell, BookOpen, Bug, ChevronRight, Code, Download, Globe, ListChecks, MessagesSquare, Plus, RefreshCw, RotateCcw, Trash2,
 } from "lucide-react";
 import { api, post } from "./lib.js";
+import { NOTES } from "./news.js";
 import { PHONE } from "./phone.js";
 import { Loading, Mark, Panel, Switch } from "./ui.jsx";
 
@@ -16,7 +17,6 @@ const WAYS = [
   ["x", "On X", (name) => /^@?\w+$/.test(name) && `https://x.com/${name.replace("@", "")}`],
   ["email", "By email", (address) => /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(address) && `mailto:${address}`],
 ].map(([key, how, link]) => [key, how, CONTACT[key]?.trim() || "", link(CONTACT[key]?.trim() || "")]).filter(([, , , link]) => link);
-const NOTES = typeof __NOTES__ === "undefined" ? [] : __NOTES__;
 
 const size = (bytes) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
@@ -157,7 +157,9 @@ export function UpdatePage({ onError, onNotes }) {
       <p className="muted foot">
         {now.auto
           ? "Sally also looks once a day on Wi-Fi, because you switched auto-update on. "
-          : "Sally looks only when you tap the button. "}
+          : now.tell
+            ? "Sally also looks once a day and tells you when there's a newer one. You can switch that off under About Sally. "
+            : "Sally looks only when you tap the button. "}
         She sends nothing about you or your phone.
       </p>
     </Panel>
@@ -289,6 +291,18 @@ export function AboutPage({ health, show, ask, onError }) {
 
       <ul className="lines">
         <Row Icon={RefreshCw} title="Check for updates" value={now && (now.found && now.state !== "current" ? `${now.found.version}, ${STATES[now.state].toLowerCase()}` : STATES[now.state])} onClick={() => show("updates")} />
+        <li className="with-icon">
+          <Bell size={20} aria-hidden="true" />
+          <Switch
+            label="Tell me about new versions"
+            about="Looks once a day, and notifies you when there's a newer Sally"
+            on={Boolean(now?.tell)}
+            onChange={(tell) => {
+              choose({ tell });
+              if (tell) PHONE.notices?.();
+            }}
+          />
+        </li>
         <li className="with-icon">
           <Download size={20} aria-hidden="true" />
           <Switch

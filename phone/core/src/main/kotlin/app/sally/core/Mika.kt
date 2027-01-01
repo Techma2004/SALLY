@@ -7,6 +7,8 @@ import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
+import java.net.URLEncoder
+import java.util.Base64
 
 /** Why a worker couldn't be asked, in words for the person. */
 sealed class WorkerTrouble(message: String) : Exception(message) {
@@ -58,6 +60,7 @@ data class Look(
     val ask: Ask? = null,
     val result: String? = null,
     val error: String? = null,
+    val files: List<MadeFile> = emptyList(),
 ) {
     enum class State { WORKING, ASKING, DONE, FAILED, STOPPED }
 }
@@ -125,7 +128,7 @@ class Mika(private val port: Int, private val key: () -> String?, private val ti
                     ),
                 )
             }
-            "done" -> Look(Look.State.DONE, result = result(task))
+            "done" -> Look(Look.State.DONE, result = result(task), files = made(task))
             "failed" -> Look(
                 Look.State.FAILED,
                 error = if (task.text("failure_kind") == "interrupted") {
@@ -160,9 +163,19 @@ class Mika(private val port: Int, private val key: () -> String?, private val ti
             parts += "Not confirmed: ${it.joinToString("; ")}"
         }
         task.optJSONArray("files")?.objects()?.takeIf { it.isNotEmpty() }?.let { files ->
-            parts += "Files in the phone's Downloads: ${files.joinToString(", ") { it.getString("name") }}"
+            parts += "Files: ${files.joinToString(", ") { it.getString("name") }}"
         }
         return parts.joinToString("\n\n")
+    }
+
+    private fun made(task: JSONObject): List<MadeFile> = task.optJSONArray("files")?.objects().orEmpty().map {
+        MadeFile(it.getString("id"), it.getString("name").take(200), it.optLong("size", -1), it.text("sha256"))
+    }
+
+    /** One piece of a file that a job made, starting at [offset]. */
+    fun piece(id: String, file: String, offset: Long): ByteArray {
+        val part = URLEncoder.encode(file, "UTF-8").replace("+", "%20")
+        return Base64.getDecoder().decode(call("GET", "/tasks/$id/files/$part?offset=$offset").getString("data"))
     }
 
     private fun strings(items: JSONArray?): List<String> =

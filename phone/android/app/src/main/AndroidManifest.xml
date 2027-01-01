@@ -64,6 +64,13 @@
 
         <receiver android:name=".InstallAnswer" android:exported="false" />
 
+        <!-- Lends a job's file to the app you open it with. Closed to everyone else. -->
+        <provider
+            android:name=".JobFiles"
+            android:authorities="app.sally.station.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".UpdateJob"
             android:exported="false"

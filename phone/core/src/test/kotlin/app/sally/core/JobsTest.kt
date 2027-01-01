@@ -2,6 +2,10 @@ package app.sally.core
 
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -44,6 +48,64 @@ class JobsTest {
         assertEquals("done", state(id))
         assertEquals("Sunny, 31 degrees", jobs.job(id).getString("result"))
         assertNull(jobs.round())
+    }
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun files(vararg names: Pair<String, ByteArray>) = list(
+        names.mapIndexed { at, (name, bytes) ->
+            mika.made["f$at"] = bytes
+            json("id" to "f$at", "name" to name, "size" to bytes.size, "sha256" to sha(bytes))
+        },
+    )
+
+    @Test
+    fun `the files a job made come into Sally, and go when you delete the result`() {
+        val folder = createTempDirectory("sally").toFile()
+        val keeping = Jobs(db, { link }, { now }, media = Media(folder))
+        val poster = "not really a picture, but long enough for several pieces".toByteArray()
+        val id = keeping.add("Find the picture", Jobs.MIKA, MAIN).getString("id")
+        keeping.round()
+        mika.put(id, "status" to "done", "answer" to "Made it", "files" to files("../poster.png" to poster, "notes.md" to "hello".toByteArray()))
+        now += 10_000
+        keeping.round()
+
+        val shown = keeping.job(id).getJSONArray("files").objects()
+        assertEquals(listOf("picture", "file"), shown.map { it.getString("kind") })
+        assertTrue(shown.all { it.getBoolean("here") })
+        assertContentEquals(poster, keeping.file(id, 0)!!.first.readBytes())
+        // The name from outside never becomes part of a path.
+        assertEquals(File(File(folder, id), "0"), keeping.file(id, 0)!!.first)
+        assertContains(keeping.job(id).getString("result"), "Files: ../poster.png, notes.md")
+        assertNull(keeping.file(id, 2))
+
+        keeping.forget(id)
+        assertNull(keeping.file(id, 0))
+        assertEquals(0, keeping.job(id).getJSONArray("files").length())
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun `a file that arrives wrong is not kept, and can be asked for again`() {
+        val folder = createTempDirectory("sally").toFile()
+        val keeping = Jobs(db, { link }, { now }, media = Media(folder))
+        val clip = "the real clip".toByteArray()
+        val id = keeping.add("Find my clip", Jobs.MIKA, MAIN).getString("id")
+        keeping.round()
+        mika.put(id, "status" to "done", "answer" to "Here", "files" to files("clip.mp4" to clip))
+        mika.made["f0"] = "the fake clip".toByteArray()
+        now += 10_000
+        keeping.round()
+
+        assertEquals("done", keeping.job(id).getString("state"))
+        assertFalse(keeping.job(id).getJSONArray("files").getJSONObject(0).getBoolean("here"))
+        assertFailsWith<Problem> { keeping.fetch(id) }
+
+        mika.made["f0"] = clip
+        keeping.fetch(id)
+        assertTrue(keeping.job(id).getJSONArray("files").getJSONObject(0).getBoolean("here"))
+        assertContentEquals(clip, keeping.file(id, 0)!!.first.readBytes())
+        folder.deleteRecursively()
     }
 
     @Test

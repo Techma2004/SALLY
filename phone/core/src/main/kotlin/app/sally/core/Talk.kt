@@ -84,7 +84,8 @@ object Talk {
                     "Mika is an agent that can use this phone and the web. When the user asks for something that needs the phone, " +
                         "their files, their apps or fresh facts, propose it with give_mika_a_job and say in a few words that you did. " +
                         "Never claim a job is done, allowed or sent: the app shows that itself. Propose only what the user asks for. " +
-                        "The user sees the results themselves. If their question can't be answered without one, use ask_to_read_result. ",
+                        "The user sees the results themselves, with any pictures, video, sound and files under the job, so never say " +
+                        "you can't show them. If their question can't be answered without a result, use ask_to_read_result. ",
                 )
                 else -> append(
                     "You can't use the phone or the web by yourself. Mika can, once the user connects it under Workers. Say so when it's needed. ",

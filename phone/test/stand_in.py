@@ -4,9 +4,11 @@
 
 What a job does depends on a word in it: "ask" asks a question, "phone" needs
 you on the phone, "slow" takes 20 seconds, "fail" fails, "list" brings back a
-long list as Mika writes one. Others end well.
+long list as Mika writes one, "picture" makes a file. Others end well.
 """
 
+import base64
+import hashlib
 import json
 import sys
 import threading
@@ -14,6 +16,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = "stand-in-key-123"
+
+# A picture of one dot, for a job that makes a file.
+DOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWjR9QAAAABJRU5ErkJggg==")
 
 # The shape of a real answer, with made-up words.
 LIST = (
@@ -56,7 +61,10 @@ class Mika(ThreadingHTTPServer):
             move(1, status="waiting_on_phone", app="Settings", message="Confirm this on the phone")
             move(6, status="running", progress="Confirmed")
         move(2, progress="Reading what it found")
-        if "fail" in goal:
+        if "picture" in goal:
+            made = {"id": "dot", "name": "poster.png", "size": len(DOT), "sha256": hashlib.sha256(DOT).hexdigest()}
+            move(1, status="done", answer="I made the poster.", verified=True, files=[made])
+        elif "fail" in goal:
             move(1, status="failed", reason="The page didn't open")
         else:
             answer = LIST if "list" in goal else "Here is what I found. This is a stand-in, so it isn't real."
@@ -87,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {mika.key}":
             return self.fail(401, "unauthorized")
 
-        parts = self.path.removeprefix("/api/v1").strip("/").split("/")
+        parts = self.path.split("?")[0].removeprefix("/api/v1").strip("/").split("/")
         if parts == [""]:
             abilities = ["tasks", "task_steer", "task_recovery"]
             return self.reply(200, {"api_version": 1, "server_version": "stand-in", "capabilities": abilities})
@@ -102,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
         task = mika.tasks.get(parts[1])
         if task is None:
             return self.fail(404, "not_found")
+        if parts[2:] == ["files", "dot"]:
+            data = base64.b64encode(DOT).decode()
+            return self.reply(200, {"offset": 0, "data": data, "size": len(DOT), "next_offset": None})
         if parts[2:] == ["answer"]:
             if task["status"] != "waiting_for_answer":
                 return self.fail(409, "not_waiting")

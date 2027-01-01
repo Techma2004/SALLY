@@ -2,6 +2,8 @@
   {
     "version": "0.7.0",
     "added": [
+      "Pictures, video, voice notes and files that Mika makes now show in the chat. Open or share them from there.",
+      "A notification when a newer Sally is out, and a What's new highlight in Settings. Switch it off under About Sally.",
       "Voice chat: talk to Sally, hear her answer, and she listens again.",
       "Saved prompts: keep what you often ask, with {blanks} to fill in. They stay on this phone and aren't in the backup file yet.",
       "Hold one of your messages to edit and send it again, or to save it as a prompt.",
