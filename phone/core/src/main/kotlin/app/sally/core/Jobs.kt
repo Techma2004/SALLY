@@ -77,12 +77,13 @@ class Jobs(
      */
     @Synchronized
     fun addCall(tool: Connections.Tool, arguments: JSONObject, channel: String, conversationId: String, messageId: Long): JSONObject {
-        val risks = Gate.toolRisks(tool.name)
-        val real = risks - Gate.Risk.UNSURE
+        // Sally's own tools say for themselves what your button does.
+        val own = tool.server == Hands.SERVER
+        val real = if (own) emptyList() else Gate.toolRisks(tool.name) - Gate.Risk.UNSURE
         val ask = Ask(
-            id = newId(), kind = "start", title = "Let Sally use \"${tool.title}\" in ${tool.serverName}?",
+            id = newId(), kind = "start", title = if (own) "${tool.title}?" else "Let Sally use \"${tool.title}\" in ${tool.serverName}?",
             quote = arguments.keys().asSequence().joinToString("\n") { "$it: ${arguments.get(it)}" }.ifEmpty { "No details." },
-            effect = real.joinToString("") { it.effect + " " } + "Sally filled this in, so check it first. It goes to ${tool.serverName} as you see it.",
+            effect = if (own) Hands.effect(tool.name) else real.joinToString("") { it.effect + " " } + "Sally filled this in, so check it first. It goes to ${tool.serverName} as you see it.",
         )
         val id = newId()
         val now = nowText()

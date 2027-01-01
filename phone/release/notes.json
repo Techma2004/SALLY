@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.9.0",
+    "added": [
+      "Sally does more herself, without Mika: reads web pages, searches the web, sets alarms, timers and reminders, and more. See the list under What Sally can do, in Settings.",
+      "Reminders, once or every day, as a notification. See them under Reminders, in Settings.",
+      "Send Sally a photo: tap the picture button by the message box, or share one to Sally from your gallery.",
+      "Web search uses your Gemini key. Just ask in a chat.",
+      "Sally can fill in a calendar event, a text or an email, open the dialer, a map or another app, and switch the torch. Each waits for your button.",
+      "Exact sums, shopping lists and other notes, and finding what was said in an older chat. Just ask.",
+      "Search all your chats from the side menu.",
+      "Choose how fast she reads aloud, under Voice, in Settings."
+    ],
+    "fixed": [],
+    "untried": "Tried with stand-ins on a computer, not yet on a phone. A reminder may be a few minutes late when the phone sleeps. Photos need a model that sees pictures, such as Gemini Flash."
+  },
+  {
     "version": "0.8.2",
     "added": [
       "Reading aloud with Supertonic goes from one sentence to the next without stopping, on a phone that's fast enough. A slower phone pauses less than before. Choose the voice under Voice, in Settings."

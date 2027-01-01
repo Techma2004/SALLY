@@ -49,4 +49,6 @@ android {
 dependencies {
     // Runs the downloadable voice on the phone (MIT licence).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
+    // Reads web pages (MIT licence), as Mika does.
+    implementation("org.jsoup:jsoup:1.18.3")
 }

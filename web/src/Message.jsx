@@ -333,6 +333,14 @@ export function Message({
         {more}
         <div className={`said${item.from ? "" : item.fresh ? " fresh" : ""}${lit ? " lit" : ""}`} ref={ref} {...hold}>
           {item.reply_to != null && <Quote item={quoted} onOpen={() => onJump(item.reply_to)} />}
+          {item.image && PHONE && (
+            <img
+              className="sent-photo"
+              src={`attach/${item.image}`}
+              alt="A photo you sent"
+              onError={(event) => (event.currentTarget.hidden = true)}
+            />
+          )}
           {item.content}
           {hers}
           {reaction}

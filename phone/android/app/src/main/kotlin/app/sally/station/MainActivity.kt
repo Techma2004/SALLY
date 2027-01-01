@@ -8,7 +8,9 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -39,6 +41,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -84,6 +87,25 @@ class MainActivity : Activity() {
         if (intent.getStringExtra(PAGE) == "updates") {
             brought = JSONObject().put("action", "updates").toString()
             run("window.sallyShared?.()")
+            return
+        }
+        if (intent.action == "$packageName.ASK") {
+            brought = JSONObject().put("action", "new").put("text", intent.getStringExtra("words")?.take(MAX_SHARED)).toString()
+            run("window.sallyShared?.()")
+            return
+        }
+        // A photo shared from another app starts a chat with it attached.
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            @Suppress("DEPRECATION")
+            val from = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+            // Only what another app hands over, never a file of Sally's own.
+            if (from.scheme != "content" || from.authority?.startsWith(packageName) == true) return
+            calls.execute {
+                val name = runCatching { keepPhoto(from) }.getOrNull()
+                    ?: return@execute runOnUiThread { Toast.makeText(this, "Sally couldn't read that picture.", Toast.LENGTH_LONG).show() }
+                brought = JSONObject().put("action", "new").put("image", name).toString()
+                run("window.sallyShared?.()")
+            }
             return
         }
         val text = when (intent.action) {
@@ -219,7 +241,7 @@ class MainActivity : Activity() {
         toRead = null
         voice?.stop()
         supertonic.say(
-            text, speaker,
+            text, speaker, app.phone.pace(),
             done = { spoke() },
             failed = {
                 runOnUiThread {
@@ -263,6 +285,7 @@ class MainActivity : Activity() {
         val text = toRead ?: return
         toRead = null
         engine.stop()
+        engine.setSpeechRate(app.phone.pace())
         // A long answer goes in pieces, because the phone's voice takes only so much at once.
         val parts = text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)
         parts.forEachIndexed { at, part ->
@@ -283,6 +306,13 @@ class MainActivity : Activity() {
     private var asked = 0
 
     private fun pickFile(id: Int, action: String) {
+        if (action == "photo") {
+            asked = id
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            runCatching { startActivityForResult(intent, PHOTO) }
+                .onFailure { answer(id, 400, """{"detail":"This phone has no app for choosing pictures."}""") }
+            return
+        }
         val save = action == "save"
         asked = id
         val intent = Intent(if (save) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
@@ -305,7 +335,9 @@ class MainActivity : Activity() {
         if (result != RESULT_OK || file == null) return answer(id, 200, """{"cancelled":true}""")
         calls.execute {
             try {
-                if (request == SAVE) {
+                if (request == PHOTO) {
+                    answer(id, 200, JSONObject().put("name", keepPhoto(file)).toString())
+                } else if (request == SAVE) {
                     val copy = app.phone.saveCopy().toByteArray()
                     contentResolver.openOutputStream(file, "wt")!!.use { it.write(copy) }
                     answer(id, 200, "{}")
@@ -317,8 +349,27 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 answer(id, 400, """{"detail":"That file couldn't be ${if (request == SAVE) "saved" else "read"}."}""")
+            } catch (error: OutOfMemoryError) {
+                answer(id, 400, """{"detail":"That picture is too big for this phone."}""")
             }
         }
+    }
+
+    /** Keeps a small copy, which is all a model needs and costs less to send. */
+    private fun keepPhoto(from: Uri): String {
+        val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, from)) { decoder, info, _ ->
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > MOST_SIDE) {
+                decoder.setTargetSize(maxOf(1, info.size.width * MOST_SIDE / longest), maxOf(1, info.size.height * MOST_SIDE / longest))
+            }
+            // A copy that can be compressed, not one that lives on the graphics chip.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val name = "${UUID.randomUUID()}.jpg"
+        app.photos.mkdirs()
+        app.photos.resolve(name).outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        picture.recycle()
+        return name
     }
 
     private fun InputStream.readUpTo(limit: Int): String {
@@ -556,6 +607,7 @@ class MainActivity : Activity() {
             val url = request.url
             val path = url.path.orEmpty().trimStart('/')
             if ("${url.scheme}://${url.host}" == HOME && path.startsWith("media/")) return media(path)
+            if ("${url.scheme}://${url.host}" == HOME && path.startsWith("attach/")) return photo(path.substringAfter('/'))
             val file = if ("${url.scheme}://${url.host}" == HOME && ".." !in path) {
                 runCatching { assets.open("web/$path") }.getOrNull()
             } else {
@@ -588,6 +640,13 @@ class MainActivity : Activity() {
             }
         }
 
+        /** A photo you sent, by the name Sally gave it. */
+        private fun photo(name: String): WebResourceResponse {
+            val file = app.photos.resolve(name)
+            return if (Phone.PHOTO.matches(name) && file.isFile) WebResourceResponse("image/jpeg", null, file.inputStream())
+            else WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
+        }
+
         /** A link leaves Sally and opens in the browser. */
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url: Uri = request.url
@@ -611,6 +670,8 @@ class MainActivity : Activity() {
         const val OPEN = 3
         const val SKILL = 8
         const val VOICE = 9
+        const val PHOTO = 10
+        const val MOST_SIDE = 1280
         const val LAST = "end"
         const val MAX_SHARED = 6_000
         const val MAX_COPY = 50_000_000

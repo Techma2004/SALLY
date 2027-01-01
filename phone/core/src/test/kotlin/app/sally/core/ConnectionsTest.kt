@@ -20,6 +20,9 @@ class ConnectionsTest {
 
     @AfterTest fun close() = open.forEach { it.close() }
 
+    // These tests are about connected services, so Sally's own tools stay out.
+    init { check(phone.handle("PUT", "/habits", json("hands" to false).toString()).status == 200) }
+
     private fun server(old: Boolean = false, locked: Boolean = false) = StandInMcp(old, locked).also { open += it }
 
     private fun ask(method: String, path: String, vararg body: Pair<String, Any?>, status: Int = 200): JSONObject {

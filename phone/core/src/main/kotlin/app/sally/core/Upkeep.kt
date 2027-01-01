@@ -78,7 +78,7 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
     }
 
     internal companion object {
-        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps", "skills", "plugins", "facts", "wishes")
+        private val TABLES = listOf("channels", "chats", "messages", "notes", "jobs", "steps", "skills", "plugins", "facts", "wishes", "reminders")
         private val ACTIVE = Jobs.ACTIVE.joinToString { "'$it'" }
 
         /** Only ever add to the end. */
@@ -155,6 +155,11 @@ class Upkeep(private val db: Db, private val steps: List<String> = STEPS) {
             // The files that a job made: their names and where Mika has them.
             """
             ALTER TABLE jobs ADD COLUMN files TEXT
+            """,
+            // Sally's reminders, and a photo that came with a message.
+            """
+            CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, at INTEGER NOT NULL, daily INTEGER NOT NULL);
+            ALTER TABLE messages ADD COLUMN image TEXT
             """,
         )
     }

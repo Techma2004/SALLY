@@ -372,7 +372,7 @@ function App() {
   useEffect(() => {
     if (!ready || !incoming) return;
     setIncoming(null);
-    const { text, action } = incoming;
+    const { text, action, image } = incoming;
     // The notification about a new version.
     if (action === "updates") return openSettings("updates");
     // A new chat starts only when Sally is free to leave this one.
@@ -382,6 +382,7 @@ function App() {
     }
     go("chat");
     if (text) chat.write(after(action ? "" : chat.message, text));
+    if (image) chat.setPhoto(image);
     if (action === "speak") {
       listen()
         .then((words) => words && chat.write(after(text || chat.message, words)))

@@ -17,6 +17,12 @@ class Habits(private val db: Db, private val today: () -> LocalDate = LocalDate:
     /** Sends the model less of the chat, and asks for short answers. */
     val thrifty get() = wish("save_tokens") == "yes"
 
+    /** False when you don't want Sally to do things on the phone or the web herself. */
+    val hands get() = wish("hands") != "off"
+
+    /** How fast she reads aloud: "slow", "" or "fast". */
+    val pace get() = wish("pace").orEmpty()
+
     private fun wish(key: String) = db.rows("SELECT value FROM wishes WHERE key = ?", key).firstOrNull()?.text("value")
 
     private fun wish(key: String, value: String?) {
@@ -24,13 +30,15 @@ class Habits(private val db: Db, private val today: () -> LocalDate = LocalDate:
         else db.run("INSERT OR REPLACE INTO wishes (key, value) VALUES (?, ?)", key, value)
     }
 
-    fun page(): JSONObject = json("manner" to manner, "language" to language, "always_ask" to alwaysAsk, "save_tokens" to thrifty, "facts" to list(facts()))
+    fun page(): JSONObject = json("manner" to manner, "language" to language, "always_ask" to alwaysAsk, "save_tokens" to thrifty, "hands" to hands, "pace" to pace, "facts" to list(facts()))
 
     fun change(data: JSONObject): JSONObject {
         if (data.has("manner")) wish("manner", data.text("manner")?.trim()?.take(1_500))
         if (data.has("language")) wish("language", data.text("language")?.trim()?.take(40))
         if (data.has("always_ask")) wish("always_ask", if (data.getBoolean("always_ask")) "yes" else null)
         if (data.has("save_tokens")) wish("save_tokens", if (data.getBoolean("save_tokens")) "yes" else null)
+        if (data.has("hands")) wish("hands", if (data.getBoolean("hands")) null else "off")
+        if (data.has("pace")) wish("pace", data.text("pace")?.takeIf { it == "slow" || it == "fast" })
         return page()
     }
 

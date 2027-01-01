@@ -2,7 +2,10 @@ Mika
 Copyright 2026 wangzan101
 
 Sally uses the list of download mirrors and the rule for unsigned Gemini tool
-calls from Mika (UpdateMirrors.kt and GeminiModel.kt), rewritten for Sally.
+calls from Mika (UpdateMirrors.kt and GeminiModel.kt), and follows how Mika
+reads a web page, searches with Gemini and sets alarms, timers and calendar
+events (DirectFetch.kt, HtmlReader.kt, GoogleGroundingSearch.kt and
+SystemIntents.kt), all rewritten for Sally.
 
 
                                  Apache License

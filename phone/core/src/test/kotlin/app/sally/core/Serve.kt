@@ -1,5 +1,6 @@
 package app.sally.core
 
+import org.json.JSONObject
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
@@ -26,7 +27,13 @@ fun main() {
         createTempDirectory("sally-voice").toFile(), "http://127.0.0.1:8771/voice",
         listOf(VoiceFile("hello.txt", 5, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")),
     )
-    val phone = Phone(TestDb(), TestVault(), "0.1-try", updates, project = project, media = createTempDirectory("sally-media").toFile(), voices = voices)
+    val pretend = object : Doing {
+        override fun status() = "Battery: 80%."
+        override fun act(name: String, details: JSONObject) = "Opened."
+    }
+    val phone = Phone(
+        TestDb(), TestVault(), "0.1-try", updates, project = project, media = createTempDirectory("sally-media").toFile(), voices = voices, doing = pretend,
+    )
     // A newer version to find, so the screens can show it.
     HttpServer.create(InetSocketAddress("127.0.0.1", 8771), 0).apply {
         createContext("/voice/hello.txt") { call ->

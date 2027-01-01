@@ -1,5 +1,6 @@
 package app.sally.station
 
+import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
@@ -38,6 +39,9 @@ class SallyApp : Application() {
     /** Copies of the files that jobs made. */
     val media by lazy { filesDir.resolve("media") }
 
+    /** Photos that you sent, made small. */
+    val photos by lazy { filesDir.resolve("attach") }
+
     /** The open screen, if there is one. */
     @Volatile var screen: MainActivity? = null
 
@@ -69,6 +73,7 @@ class SallyApp : Application() {
                 NotificationChannel(WORK, "Working in the background", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(UPDATE, "New versions of Sally", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(NEWS, "Jobs that need you or ended", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH),
             ),
         )
         updates = Updates(
@@ -80,7 +85,14 @@ class SallyApp : Application() {
         phone = Phone(
             PhoneDb(this), KeyVault(this), BuildConfig.VERSION_NAME, updates, changed = ::changed, build = BuildConfig.BUILD,
             autoChanged = { UpdateJob.plan(this, updates) }, media = media, voices = pack,
+            doing = PhoneHands(this), photos = photos,
         )
+        phone.reminders.changed = {
+            loop.execute(::planReminder)
+            if (phone.reminders.next() != null) screen?.askForNotices()
+        }
+        remind()
+        loop.execute { runCatching { phone.tidyPhotos() } }
         updates.watch = ::updateMoved
         pack?.let { voices ->
             voices.watch = { voiceMoved(voices) }
@@ -161,6 +173,36 @@ class SallyApp : Application() {
         pack?.pause()
     }
 
+    /** Shows what is due, then sets the alarm for the next one. */
+    fun remind(done: () -> Unit = {}) {
+        loop.execute {
+            runCatching {
+                phone.reminders.due().forEach { due ->
+                    // A daily one, tapped, starts a chat with its words ready to send.
+                    // An action of its own, so it never stands in for another notification's tap.
+                    val open = Intent(this, MainActivity::class.java).setAction("$packageName.${if (due.daily) "ASK" else "REMINDER"}")
+                    if (due.daily) open.putExtra("words", due.text)
+                    val tap = PendingIntent.getActivity(this, due.id.toInt(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    notices.notify(
+                        "reminder ${due.id}", 0,
+                        notice(REMIND, "Reminder", due.text).setContentIntent(tap).setStyle(Notification.BigTextStyle().bigText(due.text))
+                            .setAutoCancel(true).build(),
+                    )
+                }
+                planReminder()
+            }
+            done()
+        }
+    }
+
+    /** Android may hold this a few minutes back while the phone sleeps, which costs no battery. */
+    private fun planReminder() {
+        val alarms = getSystemService(AlarmManager::class.java)
+        val wake = PendingIntent.getBroadcast(this, 0, Intent(this, Remind::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val next = phone.reminders.next()
+        if (next == null) alarms.cancel(wake) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake)
+    }
+
     /** Something may have changed, so look now instead of at the next turn. */
     fun wake() {
         loop.execute(::turn)
@@ -196,7 +238,7 @@ class SallyApp : Application() {
     }
 
     fun clearNews() {
-        notices.activeNotifications.filter { it.tag != null }.forEach { notices.cancel(it.tag, it.id) }
+        notices.activeNotifications.filter { it.tag != null && !it.tag.startsWith("reminder ") }.forEach { notices.cancel(it.tag, it.id) }
     }
 
     /** A newer Sally is out. With Sally open, Settings shows it instead. Only you can install it. */
@@ -259,6 +301,7 @@ class SallyApp : Application() {
         private const val WORK = "work"
         private const val NEWS = "news"
         private const val UPDATE = "versions"
+        private const val REMIND = "reminders"
 
         /** The most the processor is kept on without any sign of progress. */
         private const val LONGEST = 30 * 60 * 1000L

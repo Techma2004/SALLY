@@ -16,6 +16,8 @@ export function useChat({ userId, onError, onJobs }) {
   const [messages, setMessages] = useState([]);
   const [message, setMessage] = useState("");
   const [replyTo, setReplyTo] = useState(null);
+  // A photo waiting to go with what you write, by the name the phone gave it.
+  const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   // Which other providers could answer what just failed.
@@ -93,6 +95,7 @@ export function useChat({ userId, onError, onJobs }) {
   /** Puts a chat on the screen, or an empty one. */
   const show = (chatId, next) => {
     stickRef.current = true;
+    setPhoto(null);
     turnRef.current += 1;
     setTurn(turnRef.current);
     setId(chatId);
@@ -193,7 +196,9 @@ export function useChat({ userId, onError, onJobs }) {
    * again: the old answer comes back if no new one arrives.
    */
   const send = async (text = message, { retry, from, share } = {}) => {
-    const content = text.trim();
+    // A photo goes with what's in the box, not with a button's ready-made words.
+    const picture = !retry && text === message ? photo : null;
+    const content = text.trim() || (picture ? "What is in this photo?" : "");
     if (!content || busy) return;
 
     const controller = new AbortController();
@@ -223,10 +228,13 @@ export function useChat({ userId, onError, onJobs }) {
         ...now,
         {
           id: userKey, key: userKey, role: "user", content, reply_to: quoted,
-          created_at: new Date().toISOString(), fresh: true, from,
+          created_at: new Date().toISOString(), fresh: true, from, image: picture,
         },
       ]);
-      if (text === message) write("", null);
+      if (text === message) {
+        write("", null);
+        setPhoto(null);
+      }
       flushDraft();
     }
     setBusy(true);
@@ -246,6 +254,7 @@ export function useChat({ userId, onError, onJobs }) {
           reply_to: retry ? null : quoted,
           retry_of: retry?.id ?? null,
           share,
+          image: picture,
         }),
         signal: controller.signal,
       }).catch((err) => {
@@ -317,7 +326,8 @@ export function useChat({ userId, onError, onJobs }) {
         edit(replyKey, () => ({ streaming: false }));
         if (!accepted) {
           drop(userKey);
-          write(content, quoted);
+          write(text.trim(), quoted);
+          setPhoto(picture);
         }
       }
     } finally {
@@ -341,7 +351,7 @@ export function useChat({ userId, onError, onJobs }) {
 
   return {
     id, turn, current, title: current?.title || "", chats, channels, channel, messages,
-    message, write, replyTo, busy, loading, offer, setOffer, stickRef, inputRef,
+    message, write, replyTo, photo, setPhoto, busy, loading, offer, setOffer, stickRef, inputRef,
     load, refresh, open, openChannel, blank, change, remove, react, send, tryAgain,
     addChannel, renameChannel, removeChannel,
     stop: () => abortRef.current?.abort(),

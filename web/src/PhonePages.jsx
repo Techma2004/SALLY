@@ -329,8 +329,8 @@ export function AboutPage({ health, show, ask, onError }) {
         <summary>Open source parts</summary>
         <p>
           React, Lucide icons, the Barlow letters, the list of model services from models.dev, emoji
-          names from Emojibase, parts of Mika, and the ONNX Runtime engine and Supertonic example code for
-          the downloadable voice.
+          names from Emojibase, parts of Mika, jsoup for reading web pages, and the ONNX Runtime engine and
+          Supertonic example code for the downloadable voice.
         </p>
         <pre className="licences">{typeof __LICENCES__ === "undefined" ? "" : __LICENCES__}</pre>
       </details>

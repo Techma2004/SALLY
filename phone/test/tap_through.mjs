@@ -100,6 +100,8 @@ await tap("desk",200); await tap("Remove",200,P()); await tap("Remove it",500); 
 // Settings pages.
 await tap("All settings",400); has("Every time",P().textContent.replace("Risky steps","Every time")); await tap("Style and language",400); type(ph("Warm and direct"),"Be brief."); await z(30); await submit(P().querySelector("form")); await tap("All settings",400); has("Your own",P().textContent);
 await tap("Memory",400); type(ph("I study"),"I like rice"); await z(30); await submit(P().querySelector("form")); has("I like rice",P().textContent); await tap("All settings",400); has("1 thing",P().textContent);
+await tap("What Sally can do",400); has("Work out a sum",P().textContent); has("Set an alarm",P().textContent); await tap("All settings",400);
+await tap("Reminders",400); type(ph("Read for one hour"),"Call home"); type(P().querySelector("input[type=datetime-local]"),"2099-01-01T09:00"); await z(30); await submit(P().querySelector("form")); has("Call home",P().textContent); await tap('Remove "Call home"',400); assert(!P().textContent.includes("Call home")); await tap("All settings",400);
 await tap("Token use",400); has("tokens",P().textContent); has("127.0.0.1",P().textContent); has("By day",P().textContent); await tap("Today",300);
 const thrifty=()=>P().querySelector(".toggle input"); thrifty().click(); await z(300); assert(thrifty().checked,"saving tokens"); thrifty().click(); await z(300); assert(!thrifty().checked);
 await tap("All settings",300); await tap("Asking first",400); P().querySelector("input[type=checkbox]").click(); await z(300); await tap("All settings",400); has("Every time",P().textContent); await tap("Asking first",300); P().querySelector("input[type=checkbox]").click(); await z(300);
@@ -125,8 +127,10 @@ const read=spoken.length; await tap("Voice chat",600,S()); await until(()=>spoke
 // A file that a job made shows in the chat, and opens or shares from there.
 await tap("New chat",300); await say("/task Find a picture"); await until(()=>S().querySelector(".made img"),"the picture"); assert.match(S().querySelector(".made img").getAttribute("src"),/^media\/[\w-]+\/0$/); has("poster.png");
 await tap("Share poster.png",100,S()); await tap("Open poster.png in an app",100,S()); assert.deepEqual(shown,[[0,"share"],[0,"open"]]);
+// Chats can be searched by what was said in them.
+await drawer(); const find=d.querySelector(".side .find"); type(find,"zebra"); await until(()=>d.querySelector(".side").textContent.includes("No chat has those words"),"no match"); type(find,""); await z(150);
 // "What's new" has a button to the page a new thing is on.
-await drawer(); await tap("Settings",300); has("New in Sally "+latest,P().textContent); await tap("Open Voice",500); has("Read answers aloud",P().textContent); await tap("All settings",400); await tap("Got it",300); assert(!P().textContent.includes("New in Sally")); await tap("Done",200,P());
+await drawer(); await tap("Settings",300); has("New in Sally "+latest,P().textContent); await tap("Open Reminders",500); has("Remind me to",P().textContent); await tap("All settings",400); await tap("Got it",300); assert(!P().textContent.includes("New in Sally")); await tap("Done",200,P());
 // A newer version is highlighted in Settings.
 await drawer(); await tap("Settings",300); await tap("App updates",400); await tap("Check for updates",700); await tap("All settings",500); has("Sally 0.2-try is here",P().textContent); has("A pretend new thing",P().textContent); await tap("See what",400); has("You have Sally 0.1-try",P().textContent); await tap("Done",200,P());
 // A downloadable voice: choose it, download it, pick a speaker and hear it.
