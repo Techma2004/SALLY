@@ -43,6 +43,27 @@ def json_safe(value: Any, limit: int = 600) -> Any:
     return json.loads(encoded)
 
 
+def _without_brackets(text: str) -> str:
+    """``text`` minus each "(" up to the next ")", in one pass.
+
+    A regular expression for this rescans the rest of the text from every
+    unmatched "(", which gets very slow on a long run of them.
+    """
+    kept: list[str] = []
+    position = 0
+
+    while True:
+        start = text.find("(", position)
+        end = text.find(")", start + 1) if start != -1 else -1
+
+        if end == -1:
+            kept.append(text[position:])
+            return "".join(kept)
+
+        kept.append(text[position:start])
+        position = end + 1
+
+
 def numbers_to_keep(text: str) -> list[str]:
     """The numbers in an exact answer that a rewrite must not change.
 
@@ -50,7 +71,7 @@ def numbers_to_keep(text: str) -> list[str]:
     operands) and is not checked. For "a x b = c" only the result c matters:
     the model may well say "twenty-five times forty".
     """
-    outside = re.sub(r"\([^)]*\)", "", text)
+    outside = _without_brackets(text)
 
     if "=" in outside:
         outside = outside.rsplit("=", 1)[1]

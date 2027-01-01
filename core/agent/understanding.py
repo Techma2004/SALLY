@@ -64,10 +64,12 @@ _PREFERENCE = re.compile(
     r"dislike|can't stand|am into)\s+(.{2,60}?)" + _END,
     re.IGNORECASE,
 )
+# Matched against text whose whitespace has been collapsed to single spaces,
+# so no part of this can backtrack over a long run of them.
 _REMEMBER = re.compile(
-    r"^\s*(?:please\s+)?(?:remember|don't forget|do not forget|keep in mind|"
-    r"make a note|note)(?:\s+that)?\s*[:,]?\s+(.{3,300}?)\s*$",
-    re.IGNORECASE | re.DOTALL,
+    r"^(?:please )?(?:remember|don't forget|do not forget|keep in mind|"
+    r"make a note|note)(?: that)? ?[:,]? (.{3,300})$",
+    re.IGNORECASE,
 )
 
 _RECALL = (
@@ -103,9 +105,11 @@ def _titled(text: str) -> str:
 def _tidy_place(raw: str, rest: str) -> str:
     """'calabar' (+ ' located in Nigeria') -> 'Calabar, Nigeria'."""
     place = _titled(_clean(raw))
+    # Every repeat has an upper limit, so a long run of spaces stays quick.
     extra = re.match(
-        r"\s+(?:located\s+)?in\s+([A-Za-z][A-Za-z .'\-]{1,30}?)\s*(?:[.,!?;]|$)",
-        rest,
+        r"\s{1,3}(?:located\s{1,3})?in\s{1,3}"
+        r"([A-Za-z][A-Za-z .'\-]{1,30}?)\s{0,3}(?:[.,!?;]|$)",
+        re.sub(r"[ \t]+", " ", rest),
     )
 
     if extra:
@@ -123,7 +127,7 @@ def extract_memory_notes(text: str) -> list[MemoryNote]:
     """Facts the user volunteered about themselves (never inferred)."""
     notes: list[MemoryNote] = []
 
-    explicit = _REMEMBER.match(text)
+    explicit = _REMEMBER.match(" ".join(text.split()))
     if explicit:
         body = _clean(explicit.group(1))
         if body:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -29,6 +30,9 @@ WEB_DIST = ROOT / "web" / "dist"
 gateway = Gateway()
 whatsapp_gateway = WhatsAppGateway(gateway)
 WEB_PORT = settings.server.port
+
+logger = logging.getLogger(__name__)
+_GATEWAY_ERROR = "SALLY gateway error. The server log has the details."
 
 def _preload_model() -> None:
     try:
@@ -191,10 +195,8 @@ def chat(request: ChatRequest) -> ChatResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"SALLY gateway error: {exc}",
-        ) from exc
+        logger.exception("Gateway request failed")
+        raise HTTPException(status_code=500, detail=_GATEWAY_ERROR) from exc
 
     if result.answer:
         memory.add_conversation_message(
@@ -298,13 +300,10 @@ async def chat_stream(
                         "trace": response.trace,
                     }
                 )
-        except Exception as exc:
-            yield _sse(
-                {
-                    "type": "error",
-                    "detail": f"SALLY gateway error: {exc}",
-                }
-            )
+        except Exception:
+            # The details stay in the server log, not in the reply.
+            logger.exception("Gateway stream failed")
+            yield _sse({"type": "error", "detail": _GATEWAY_ERROR})
         finally:
             # Tells the generation thread to stop at the next token, which
             # also releases the model lock for the next request.
@@ -590,21 +589,16 @@ if WEB_DIST.exists():
     def home() -> FileResponse:
         return FileResponse(WEB_DIST / "index.html")
 
-    _WEB_DIST_RESOLVED = WEB_DIST.resolve()
+    _WEB_ROOT = os.path.realpath(WEB_DIST)
 
     @app.get("/{path:path}", response_class=HTMLResponse)
     def spa(path: str) -> FileResponse:
-        candidate = (WEB_DIST / path).resolve()
-
         # Reject anything that escapes the web/dist directory (path
         # traversal via "..", absolute paths, symlink tricks, etc.)
         # instead of trusting the client-supplied path.
-        is_contained = (
-            candidate == _WEB_DIST_RESOLVED
-            or _WEB_DIST_RESOLVED in candidate.parents
-        )
+        candidate = os.path.realpath(os.path.join(_WEB_ROOT, path))
 
-        if is_contained and candidate.exists() and candidate.is_file():
+        if candidate.startswith(_WEB_ROOT + os.sep) and os.path.isfile(candidate):
             return FileResponse(candidate)
 
         return FileResponse(WEB_DIST / "index.html")
