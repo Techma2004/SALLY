@@ -41,9 +41,9 @@ def _pretty_expression(expression: str) -> str | None:
         return None
 
     text = text.replace("**", "^").replace("*", " × ").replace("/", " ÷ ")
-    text = re.sub(r"(?<=[\d)])\s*([+\-])\s*(?=[\d(])", r" \1 ", text)
+    text = " ".join(text.split())
 
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"(?<=[\d)]) ?([+\-]) ?(?=[\d(])", r" \1 ", text)
 
 
 def _calculator(arguments: dict[str, Any], output: Any) -> str | None:

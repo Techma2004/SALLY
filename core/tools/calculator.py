@@ -175,7 +175,8 @@ def natural_expression(
 
     # Chained operations:
     # "multiply 45 by 67 and add with 100 and divide by 100 ..."
-    parts = re.split(r"\s+\band\b\s+", lowered)
+    # Only "and" itself is consumed; each part is stripped below.
+    parts = re.split(r"(?<=\s)and(?=\s)", lowered)
 
     if len(parts) >= 2:
         first = parts[0].strip()

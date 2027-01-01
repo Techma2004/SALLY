@@ -816,10 +816,12 @@ class Coordinator:
                     "to_unit": target_unit,
                 }
 
+            # Whitespace is collapsed and every repeat has an upper limit,
+            # so a very long message cannot stall the search.
             match = re.search(
-                r"(-?\d+(?:\.\d+)?)\s*([a-zA-Z°/]+)\s+"
-                r"(?:to|into|in)\s+([a-zA-Z°/]+)",
-                text,
+                r"(-?(?<!\d)\d{1,30}(?:\.\d{1,30})?) ?([a-zA-Z°/]{1,40}) "
+                r"(?:to|into|in) ([a-zA-Z°/]{1,40})",
+                " ".join(text.split()),
                 re.IGNORECASE,
             )
 
