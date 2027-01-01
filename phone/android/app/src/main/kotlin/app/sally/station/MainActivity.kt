@@ -209,6 +209,11 @@ class MainActivity : Activity() {
     fun stopReading() = runOnUiThread { hushNow() }
 
     private fun readOut(text: String) {
+        // Nothing to say, so nothing will say it has finished.
+        if (text.isBlank()) {
+            spoke()
+            return
+        }
         readingStarts()
         val speaker = app.phone.speaker() ?: return readWithPhone(text)
         toRead = null
