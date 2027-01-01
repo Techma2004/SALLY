@@ -3,10 +3,12 @@
 
     <!-- Android counts talking to an app on the same phone as internet use. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Keeps a job followed while another app is open. -->
+    <!-- Keeps a job, an answer, a download or reading aloud going while another app is open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps those going with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Lets Sally open Android's install screen for her own updates. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -82,7 +84,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Follows a job that the user started in another app on this phone" />
+                android:value="Finishes what the user started: follows a job, writes an answer, downloads a voice or update, reads aloud" />
         </service>
     </application>
 </manifest>
