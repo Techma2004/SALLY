@@ -1,546 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUp,
-  Check,
-  Copy,
-  History,
-  Moon,
-  Plus,
-  Search,
-  Square,
-  Sun,
-  Trash2,
-  X,
-} from "lucide-react";
-import "./App.css";
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, SlidersHorizontal, FolderInput, Pencil, Pin, PinOff, Search, Share2, Trash2, X } from "lucide-react";
+import { BrainPage } from "./Brain.jsx";
+import { ChatPage } from "./Chat.jsx";
+import { MikaSheet } from "./Connect.jsx";
+import { WorkerSheet } from "./ConnectWorker.jsx";
+import { Bar, Side } from "./Drawer.jsx";
+import { useNews } from "./news.js";
+import { SettingsSheet } from "./Settings.jsx";
+import { SavedSheet } from "./Saved.jsx";
+import { NewTaskSheet, TasksPage, useTasks } from "./Tasks.jsx";
+import { WorkersPage } from "./Workers.jsx";
+import { OFFLINE, TOUCH, api, getUserId, isWide, nameOf, post, share } from "./lib.js";
+import { LOOKS, useKeyboard, useLook, useMedia } from "./look.js";
+import { useDrag, useMotion } from "./motion.js";
+import { PHONE } from "./phone.js";
+import { ChatUsage } from "./PhoneSettings.jsx";
+import { Menu, Sheet, Shell, Toast, useAsk } from "./ui.jsx";
+import { useChat } from "./useChat.js";
+import { usePlace } from "./usePlace.js";
+import { after, listen } from "./voice.js";
+import { listWorkers, usual } from "./workers.js";
+import "./styles/base.css";
+import "./styles/shell.css";
+import "./styles/chat.css";
+import "./styles/tasks.css";
+import "./styles/pages.css";
 
-const USER_KEY = "sally-web-user-id";
 const CLEANUP_KEY = "sally-legacy-cache-cleaned-v1";
 const REFRESH_MS = 30000;
+const NO_MENU = { at: null, items: [] };
 
-const STARTERS = [
-  "What time is it?",
-  "How is my machine doing?",
-  "What do you know about me?",
-];
-
-// randomUUID only exists on https and localhost; getRandomValues works
-// everywhere, including a PC opened from another device on the network.
-function randomId() {
-  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
-
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
-  return `web-${hex}`;
-}
-
-function getUserId() {
-  let id = localStorage.getItem(USER_KEY);
-
-  if (!id) {
-    id = randomId();
-    localStorage.setItem(USER_KEY, id);
-  }
-
-  return id;
-}
-
-function formatTime(value) {
-  if (!value) return "";
-
-  return new Date(value).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatDate(value) {
-  if (!value) return "";
-
-  return new Date(value).toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
-function shortModel(path) {
-  if (!path) return "Unknown model";
-  return path.split("/").pop();
-}
-
-function formatRuntime(value) {
-  if (value == null) return "—";
-  return String(value);
-}
-
-// "tool → calculator (0.95): reason" -> a short, human label.
-// Plain conversation gets no label at all.
-function routeLabel(route) {
-  if (!route) return "";
-
-  const [kind, rest = ""] = route.split(" → ");
-  const target = rest.split(/ \(|: /)[0];
-
-  if (kind === "chat" || kind === "self") return "";
-  if (kind === "memory") return target === "save" ? "Saved to memory" : "From memory";
-  if (kind === "tool") return `Used ${target.replace(/_/g, " ")}`;
-  if (kind === "agent") return `${target.charAt(0).toUpperCase()}${target.slice(1)} agent`;
-
-  return `${kind} · ${target}`;
-}
-
-function formatElapsed(ms) {
-  if (ms == null) return "";
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
-async function api(path, options) {
-  let response;
-
-  try {
-    response = await fetch(path, options);
-  } catch (err) {
-    if (err.name === "AbortError") throw err;
-    throw new Error("Can't reach SALLY. Is the server running?");
-  }
-
-  if (!response.ok) {
-    let detail = "";
-
-    try {
-      detail = (await response.json()).detail;
-    } catch {
-      // Non-JSON error body.
-    }
-
-    throw new Error(detail || `Request failed (${response.status}).`);
-  }
-
-  return response.json();
-}
-
-// Reads a text/event-stream response and calls onEvent for each data: line.
-async function readEvents(response, onEvent) {
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-
-    let boundary;
-    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-
-      const line = block.split("\n").find((entry) => entry.startsWith("data: "));
-      if (line) onEvent(JSON.parse(line.slice(6)));
-    }
-  }
-}
-
-function CodeBlock({ code }) {
-  const [copied, setCopied] = useState(false);
-
-  const newline = code.indexOf("\n");
-  const first = newline >= 0 ? code.slice(0, newline).trim() : "";
-  const hasLanguage = newline >= 0 && /^[\w+#.-]{1,20}$/.test(first);
-  const body = (hasLanguage ? code.slice(newline + 1) : code).replace(/\n$/, "");
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(body);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard can be unavailable on insecure origins.
-    }
-  };
-
-  return (
-    <div className="code-block">
-      <div className="code-block-bar">
-        <span>{hasLanguage ? first : "code"}</span>
-        <button type="button" onClick={copy} aria-label="Copy code">
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre>
-        <code>{body}</code>
-      </pre>
-    </div>
-  );
-}
-
-function InlineText({ text }) {
-  return text
-    .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)
-    .map((piece, index) => {
-      if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) {
-        return (
-          <code className="inline-code" key={index}>
-            {piece.slice(1, -1)}
-          </code>
-        );
-      }
-
-      if (piece.length > 4 && piece.startsWith("**") && piece.endsWith("**")) {
-        return <strong key={index}>{piece.slice(2, -2)}</strong>;
-      }
-
-      return piece;
-    });
-}
-
-// Tiny, dependency-free renderer: fenced code, `inline code`, **bold**.
-// Everything is rendered as React text nodes, never as raw HTML.
-function MessageContent({ text, streaming }) {
-  const parts = text.split("```");
-
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <CodeBlock code={part} key={index} />
-        ) : (
-          <InlineText text={part} key={index} />
-        )
-      )}
-      {streaming && <span className="stream-cursor" aria-hidden="true" />}
-    </>
-  );
-}
-
-function Thinking() {
-  const [seconds, setSeconds] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setSeconds((v) => v + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  return (
-    <div className="turn assistant">
-      <div className="who">S</div>
-      <div className="thinking" role="status">
-        <i /><i /><i />
-        <span>{seconds >= 3 ? `Thinking · ${seconds}s` : "Thinking"}</span>
-      </div>
-    </div>
-  );
-}
-
-function TraceDetails({ trace }) {
-  const steps = (trace.phases || [])
-    .map((phase) => `${phase.name} ${Math.round(phase.ms)} ms`)
-    .join(" → ");
-
-  return (
-    <div className="trace">
-      <dl>
-        <div>
-          <dt>Route</dt>
-          <dd>
-            {trace.route?.type} · {trace.route?.target}
-            <small>{trace.route?.reason}</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Timeline</dt>
-          <dd>
-            {steps || "—"} <small>{Math.round(trace.total_ms)} ms total</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Model</dt>
-          <dd>
-            {trace.model_calls} call{trace.model_calls === 1 ? "" : "s"}
-            {trace.narrated ? " · wording by the model, facts checked" : ""}
-          </dd>
-        </div>
-        {(trace.notes || []).length > 0 && (
-          <div>
-            <dt>Notes</dt>
-            <dd>{trace.notes.join(" · ")}</dd>
-          </div>
-        )}
-      </dl>
-      {trace.event && (
-        <>
-          <p className="trace-label">What happened (the JSON the model was given)</p>
-          <pre>{JSON.stringify(trace.event, null, 2)}</pre>
-        </>
-      )}
-    </div>
-  );
-}
-
-function SettingField({ field, models, value, onChange }) {
-  const id = `setting-${field.key}`;
-
-  if (field.kind === "bool") {
-    return (
-      <label className="setting-row toggle" htmlFor={id}>
-        <span>
-          <strong>{field.label}</strong>
-          {field.help && <small>{field.help}</small>}
-        </span>
-        <input
-          id={id}
-          type="checkbox"
-          checked={value === "true"}
-          onChange={(event) => onChange(event.target.checked ? "true" : "false")}
-        />
-      </label>
-    );
-  }
-
-  let control;
-
-  if (field.kind === "model") {
-    const listed = models.some((model) => model.path === value);
-
-    control = (
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {!listed && <option value={value}>{value} (not in models folder)</option>}
-        {models.map((model) => (
-          <option key={model.path} value={model.path}>
-            {model.name} · {model.size_gb} GB
-          </option>
-        ))}
-      </select>
-    );
-  } else if (field.kind === "secret") {
-    control = (
-      <span className="secret">
-        <input
-          id={id}
-          type="password"
-          autoComplete="new-password"
-          value={value ?? ""}
-          placeholder={field.configured ? "Configured · type to replace" : "Not set"}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        {field.configured && (
-          <button type="button" className="ghost" onClick={() => onChange("")} title="Remove saved value">
-            Remove
-          </button>
-        )}
-      </span>
-    );
-  } else if (field.kind === "int" || field.kind === "float") {
-    control = (
-      <input
-        id={id}
-        type="number"
-        min={field.min}
-        max={field.max}
-        step={field.step}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  } else {
-    control = (
-      <input
-        id={id}
-        type="text"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
-
-  return (
-    <div className="setting-row">
-      <label htmlFor={id}>
-        <strong>{field.label}</strong>
-        {field.pending && <em className="pending">restart to apply</em>}
-        {field.help && <small>{field.help}</small>}
-      </label>
-      {control}
-    </div>
-  );
-}
-
-function App() {
-  const userId = useMemo(getUserId, []);
-
-  const scrollRef = useRef(null);
-  const stickRef = useRef(true);
-  const textareaRef = useRef(null);
-  const abortRef = useRef(null);
-
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [view, setView] = useState("chat");
-  const [conversationId, setConversationId] = useState(null);
-  const [conversationTitle, setConversationTitle] = useState("New Conversation");
-  const [conversations, setConversations] = useState([]);
-  const [messages, setMessages] = useState([]);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [online, setOnline] = useState(null);
-  const [health, setHealth] = useState(null);
-  const [stats, setStats] = useState(null);
-  const [tools, setTools] = useState([]);
-  const [memories, setMemories] = useState([]);
-  const [memoryQuery, setMemoryQuery] = useState("");
-  const [copiedId, setCopiedId] = useState(null);
-  const [openDetails, setOpenDetails] = useState(null);
-  const [helpData, setHelpData] = useState(null);
-  const [settingsData, setSettingsData] = useState(null);
-  const [draft, setDraft] = useState({});
-  const [settingsNote, setSettingsNote] = useState("");
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const [menuIndex, setMenuIndex] = useState(0);
-  const [menuDismissed, setMenuDismissed] = useState(false);
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem("sally-theme") || "light"
-  );
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("sally-theme", theme);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#121413" : "#f6f5f1");
-  }, [theme]);
-
-  const loadHealth = async () => {
-    setHealth(await api("/health"));
-  };
-
-  const loadSystem = async () => {
-    setStats(await api("/system/stats"));
-  };
-
-  const loadTools = async () => {
-    const data = await api("/tools");
-    setTools(data.tools || []);
-  };
-
-  const loadConversations = async () => {
-    const data = await api(
-      `/conversations?user_id=${encodeURIComponent(userId)}`
-    );
-    const next = data.conversations || [];
-    setConversations(next);
-    return next;
-  };
-
-  const loadConversation = async (id) => {
-    const data = await api(
-      `/conversations/${encodeURIComponent(id)}?user_id=${encodeURIComponent(
-        userId
-      )}`
-    );
-
-    stickRef.current = true;
-    setConversationId(data.conversation.id);
-    setConversationTitle(data.conversation.title);
-    setMessages(data.messages || []);
-    setView("chat");
-    setSidebarOpen(false);
-    setError("");
-  };
-
-  const loadMemories = async () => {
-    const query = memoryQuery.trim();
-    const data = await api(
-      query
-        ? `/memory?q=${encodeURIComponent(query)}&limit=50`
-        : "/memory/recent?limit=50"
-    );
-    setMemories(data.results || []);
-  };
-
-  const refreshStatus = () =>
-    Promise.all([loadHealth(), loadSystem()])
-      .then(() => setOnline(true))
-      .catch((err) => {
-        setOnline(false);
-        throw err;
-      });
-
-  const loadEverything = async () => {
-    try {
-      await Promise.all([
-        refreshStatus(),
-        loadTools(),
-        loadConversations(),
-        view === "memory" ? loadMemories() : Promise.resolve(),
-      ]);
-      setError("");
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const newConversation = () => {
-    abortRef.current?.abort();
-    stickRef.current = true;
-    setConversationId(null);
-    setConversationTitle("New Conversation");
-    setMessages([]);
-    setMessage("");
-    setError("");
-    setView("chat");
-    setSidebarOpen(false);
-    textareaRef.current?.focus();
-  };
-
-  const openConversation = (id) => {
-    if (busy) return;
-    loadConversation(id).catch((err) => setError(err.message));
-  };
-
-  const deleteConversation = async (conversation) => {
-    if (busy) return;
-
-    const confirmed = window.confirm(
-      `Delete "${conversation.title}"? This can't be undone.`
-    );
-    if (!confirmed) return;
-
-    try {
-      await api(
-        `/conversations/${encodeURIComponent(
-          conversation.id
-        )}?user_id=${encodeURIComponent(userId)}`,
-        { method: "DELETE" }
-      );
-
-      if (conversation.id === conversationId) newConversation();
-      await loadConversations();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const forgetMemory = async (memory) => {
-    const confirmed = window.confirm(
-      "Forget this memory? SALLY will no longer use it."
-    );
-    if (!confirmed) return;
-
-    try {
-      await api(`/memory/${encodeURIComponent(memory.id)}`, {
-        method: "DELETE",
-      });
-      setMemories((current) => current.filter((item) => item.id !== memory.id));
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  // One-time cleanup of the old service worker / caches (no forced reload).
+/** One-time cleanup of the old service worker and caches (no forced reload). */
+function useOldCacheCleanup() {
   useEffect(() => {
     if (localStorage.getItem(CLEANUP_KEY) === "1") return;
 
@@ -562,32 +53,125 @@ function App() {
       localStorage.setItem(CLEANUP_KEY, "1");
     })();
   }, []);
+}
 
-  // Initial load, then poll status only while the tab is visible.
+/** The page and the drawer behind it, which follows your finger. */
+function useDrawer({ frameRef, open, onOpen, onClose, phone }) {
+  const width = () => frameRef.current.previousElementSibling.offsetWidth;
+
+  useDrag(frameRef, {
+    axis: "x",
+    start: (distance, event) =>
+      phone && (open ? distance < 0 : distance > 0) &&
+      // A swipe that starts on a message answers it instead.
+      !event.target.closest(open ? "input" : "pre, .rich-table, input, textarea, .said, .text"),
+    move: (distance) => {
+      const at = Math.min(width(), Math.max(0, (open ? width() : 0) + distance));
+      frameRef.current.style.transition = "none";
+      frameRef.current.style.transform = `translateX(${at}px)`;
+    },
+    end: (distance, speed) => {
+      frameRef.current.style.transition = "";
+      frameRef.current.style.transform = "";
+      if (!open && (distance > width() / 3 || speed > 0.4)) onOpen();
+      if (open && (distance < -width() / 3 || speed < -0.4)) onClose();
+    },
+  });
+}
+
+/** A screen comes in from its own side of the bar, once. */
+function View({ move, children }) {
+  const [way] = useState(move);
+  return <div className={`view ${way || ""}`}>{children}</div>;
+}
+
+function App() {
+  const userId = useMemo(getUserId, []);
+  const tasks = useTasks(userId);
+  const place = usePlace();
+  const { view, item, go, close, move, drawer, openDrawer, closeDrawer } = place;
+  const [look, setLook] = useLook();
+  const [motion, setMotion] = useMotion();
+  const [ask, askDialog] = useAsk();
+  const [taskSheet, setTaskSheet] = useState(false);
+  const [savedSheet, setSavedSheet] = useState(false);
+  const [mikaSheet, setMikaSheet] = useState(false);
+  const [mika, setMika] = useState(null);
+  // On a PC: who is connected, and whose sheet is open.
+  const [links, setLinks] = useState(null);
+  const [linking, setLinking] = useState(null);
+  const [forWorker, setForWorker] = useState(null);
+  const [model, setModel] = useState(null);
+  const [settings, setSettings] = useState({ open: false, panel: "" });
+  const [menu, setMenu] = useState(NO_MENU);
+  const [counting, setCounting] = useState(null);
+  const [finding, setFinding] = useState(false);
+  const [word, setWord] = useState(null);
+  const [error, setError] = useState("");
+  const [online, setOnline] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [inbox, setInbox] = useState(0);
+  const [startedBy, setStartedBy] = useState(null);
+  const phone = !useMedia("(min-width: 900px)");
+  const [frame] = useState(() => ({ current: null }));
+  // What another app, or a shortcut, brought along, and whether it can go in yet.
+  const [incoming, setIncoming] = useState(null);
+  const [ready, setReady] = useState(false);
+
+  const chat = useChat({ userId, onError: setError, onJobs: setStartedBy });
+  useOldCacheCleanup();
+  useKeyboard();
+  useDrawer({ frameRef: frame, open: drawer, onOpen: openDrawer, onClose: closeDrawer, phone });
+
+  const fail = (err) => setError(err.message);
+  const say = (text) => setWord({ text });
+  const workers = listWorkers(PHONE ? { mika } : links);
+  // An address in an answer opens only after you've seen all of it.
+  const openLink = async (address) => {
+    const yes = await ask({ title: "Open this address?", text: address, action: "Open it" });
+    if (yes) (PHONE ? PHONE.open(address) : window.open(address, "_blank", "noopener,noreferrer"));
+  };
+
+  const refreshStatus = () =>
+    Promise.all([api("/health"), api("/system/stats")])
+      .then(([nextHealth, nextStats]) => {
+        setHealth(nextHealth);
+        setStats(nextStats);
+        setOnline(true);
+      })
+      .catch((err) => {
+        setOnline(false);
+        throw err;
+      });
+  const lookInbox = () =>
+    api("/brain")
+      .then((data) => setInbox(data.inbox.length))
+      .catch(() => {});
+
+  // First load, then look again only while the tab is visible.
   useEffect(() => {
     let cancelled = false;
 
-    (async () => {
-      try {
-        const [nextConversations] = await Promise.all([
-          loadConversations(),
-          refreshStatus(),
-          loadTools(),
-        ]);
-
-        if (!cancelled && nextConversations[0]) {
-          await loadConversation(nextConversations[0].id);
-        }
-      } catch (err) {
-        if (!cancelled) setError(err.message);
-      }
-    })();
+    refreshStatus().catch(() => {});
+    lookInbox();
+    if (PHONE) {
+      api("/mika").then(setMika, fail);
+      api("/model").then(setModel, fail);
+    } else {
+      // Offline has its own line on the screen.
+      api("/workers").then(setLinks, (err) => err.message !== OFFLINE && fail(err));
+    }
+    chat
+      .load()
+      .catch((err) => !cancelled && err.message !== OFFLINE && fail(err))
+      .finally(() => !cancelled && setReady(true));
 
     const poll = () => {
       if (document.hidden) return;
       refreshStatus().catch(() => {});
+      lookInbox();
     };
-
     const timer = window.setInterval(poll, REFRESH_MS);
     document.addEventListener("visibilitychange", poll);
 
@@ -598,1008 +182,574 @@ function App() {
     };
   }, []);
 
-  // Stay pinned to the newest message unless the reader scrolled up.
+  // A job started in the chat opens beside it, where there is room.
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages, busy, view]);
+    if (startedBy == null) return;
+    const mine = (tasks || []).filter((task) => task.message_id === startedBy);
+    if (!mine.length) return;
+    setStartedBy(null);
+    if (view === "chat" && isWide()) go("chat", mine.at(-1).id);
+  }, [tasks, startedBy]);
 
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  useEffect(() => setFinding(false), [chat.turn, view]);
+
+  const reconnect = () => {
+    setError("");
+    if (!PHONE) api("/workers").then(setLinks, () => {});
+    refreshStatus()
+      .then(chat.chats.length ? chat.refresh : chat.load)
+      .catch(() => {});
   };
 
-  // Auto-grow the composer.
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 155)}px`;
-  }, [message, view]);
+  /* ---------- chats and channels ---------- */
 
-  // Escape closes the mobile sidebar.
+  // An answer belongs to the chat that's open, so it stays until it's there.
+  const free = () => {
+    if (chat.busy) say("Sally is still answering here. Wait, or stop her first.");
+    return !chat.busy;
+  };
+
+  const startNew = () => {
+    chat.blank();
+    setError("");
+    go("chat");
+    if (!TOUCH) window.setTimeout(() => chat.inputRef.current?.focus(), 0);
+  };
+  const showChats = () => (phone ? openDrawer() : say("Your channels and chats are on the left"));
+  const openChat = (id) => {
+    if (id !== chat.id && !free()) return;
+    go("chat");
+    if (id !== chat.id) chat.open(id).catch(fail);
+  };
+  const openChannel = (channel) => {
+    if (channel.id !== chat.channel) {
+      if (!free()) return;
+      chat.openChannel(channel.id).catch(fail);
+    }
+    // On a phone the drawer stays: the channel's chats are right below.
+    if (!phone) go("chat");
+  };
+  const newChannel = async () => {
+    if (!free()) return;
+    const name = await ask({
+      title: "New channel",
+      text: "A channel keeps the chats and jobs of one subject together.",
+      action: "Make it",
+      value: "",
+      max: 40,
+    });
+    if (!name) return;
+    chat.addChannel(name).then(() => go("chat"), fail);
+  };
+
+  const channelMenu = (channel, at) =>
+    setMenu({
+      at,
+      title: channel.name,
+      items: [
+        {
+          label: "Rename",
+          Icon: Pencil,
+          run: async () => {
+            const name = await ask({
+              title: "Rename this channel", action: "Rename", value: channel.name, max: 40,
+            });
+            if (name) chat.renameChannel(channel, name).catch(fail);
+          },
+        },
+        {
+          label: "Delete",
+          Icon: Trash2,
+          danger: true,
+          run: async () => {
+            if (channel.id === chat.channel && !free()) return;
+            const yes = await ask({
+              title: "Delete this channel?",
+              text: `Its chats and jobs move to Main. Only "${channel.name}" and its unsent draft go.`,
+              action: "Delete it",
+            });
+            if (yes) chat.removeChannel(channel).catch(fail);
+          },
+        },
+      ],
+    });
+
+  const transcript = (messages) =>
+    messages
+      .map((message) => `${message.role === "user" ? "You" : "Sally"}: ${message.content}`)
+      .join("\n\n");
+  const shareChat = async (entry) => {
+    try {
+      const messages =
+        entry.id === chat.id
+          ? chat.messages
+          : (await api(`/conversations/${encodeURIComponent(entry.id)}?user_id=${encodeURIComponent(userId)}`))
+              .messages;
+      await share(transcript(messages), say);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const chatMenu = (entry, at, open) => {
+    const others = chat.channels.length > 1;
+
+    setMenu({
+      at,
+      title: entry.title,
+      items: [
+        {
+          label: entry.pinned ? "Unpin" : "Pin",
+          Icon: entry.pinned ? PinOff : Pin,
+          run: () =>
+            chat
+              .change(entry.id, { pinned: !entry.pinned })
+              .then(() => say(entry.pinned ? "Unpinned" : "Pinned to the top"), fail),
+        },
+        { label: "Share", Icon: Share2, run: () => shareChat(entry) },
+        {
+          label: "Rename",
+          Icon: Pencil,
+          run: async () => {
+            const title = await ask({
+              title: "Rename this chat", action: "Rename", value: entry.title, max: 120,
+            });
+            if (title) chat.change(entry.id, { title }).catch(fail);
+          },
+        },
+        PHONE && { label: "Token use", Icon: BarChart3, run: () => setCounting(entry) },
+        open && { label: "Find in chat", Icon: Search, run: () => setFinding(true) },
+        others && {
+          label: "Move to a channel",
+          Icon: FolderInput,
+          run: () =>
+            setMenu({
+              at,
+              title: "Move it to",
+              items: chat.channels.map((channel) => ({
+                label: channel.name,
+                on: channel.id === entry.channel,
+                run: () =>
+                  chat
+                    .change(entry.id, { channel: channel.id })
+                    .then(() => say(`Moved to ${channel.name}`), fail),
+              })),
+            }),
+        },
+        {
+          label: "Delete",
+          Icon: Trash2,
+          danger: true,
+          run: async () => {
+            if (entry.id === chat.id && !free()) return;
+            const yes = await ask({
+              title: "Delete this chat?",
+              text: `"${entry.title}" goes for good. Its jobs stay in Tasks.`,
+              action: "Delete it",
+            });
+            if (yes) chat.remove(entry.id).catch(fail);
+          },
+        },
+      ],
+    });
+  };
+
+  /* ---------- from other apps ---------- */
+
+  // Shared text, "Ask Sally" on chosen words, and the icon's shortcuts. The words
+  // only go into the box. Nothing is sent until you press send.
   useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === "Escape") setSidebarOpen(false);
+    if (!PHONE?.taken) return;
+    const take = () => {
+      const brought = PHONE.taken();
+      if (brought) setIncoming(JSON.parse(brought));
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.sallyShared = take;
+    take();
+    return () => delete window.sallyShared;
   }, []);
 
   useEffect(() => {
-    if (view === "tools") loadTools().catch((err) => setError(err.message));
-    if (view === "system") refreshStatus().catch((err) => setError(err.message));
-  }, [view]);
-
-  // Help page content comes from the backend, so it always matches the tools.
-  useEffect(() => {
-    if (view !== "help" || helpData) return;
-
-    api("/help")
-      .then(setHelpData)
-      .catch((err) => setError(err.message));
-  }, [view, helpData]);
-
-  const loadSettings = async () => {
-    const data = await api("/settings");
-    setSettingsData(data);
-    return data;
-  };
-
-  useEffect(() => {
-    if (view !== "settings") return;
-
-    loadSettings().catch((err) => setError(err.message));
-  }, [view]);
-
-  const changeSetting = (key, value) =>
-    setDraft((current) => ({ ...current, [key]: value }));
-
-  const saveSettings = async () => {
-    if (savingSettings || Object.keys(draft).length === 0) return;
-
-    setSavingSettings(true);
-    setSettingsNote("");
-
-    try {
-      const data = await api("/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ values: draft }),
-      });
-
-      setSettingsData(data);
-      setDraft({});
+    if (!ready || !incoming) return;
+    setIncoming(null);
+    const { text, action } = incoming;
+    // The notification about a new version.
+    if (action === "updates") return openSettings("updates");
+    // A new chat starts only when Sally is free to leave this one.
+    if (action && !chat.busy) {
+      chat.blank();
       setError("");
-      setSettingsNote(
-        data.restart_required
-          ? "Saved. Restart SALLY to apply the changes."
-          : "Saved."
-      );
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingSettings(false);
     }
+    go("chat");
+    if (text) chat.write(after(action ? "" : chat.message, text));
+    if (action === "speak") {
+      listen()
+        .then((words) => words && chat.write(after(text || chat.message, words)))
+        .catch(fail);
+    } else {
+      window.setTimeout(() => chat.inputRef.current?.focus(), 80);
+    }
+  }, [ready, incoming]);
+
+  /* ---------- jobs ---------- */
+
+  const connect = (name) => (PHONE ? setMikaSheet(true) : setLinking(name));
+  const newTask = (worker) => {
+    setForWorker(typeof worker === "string" ? worker : null);
+    setTaskSheet(true);
   };
-
-  const restartSally = async () => {
-    if (!window.confirm("Restart SALLY now? The page will reload when she is back.")) {
-      return;
+  const jobs = {
+    onStop: (task) =>
+      api(
+        `/tasks/${encodeURIComponent(task.id)}/stop?user_id=${encodeURIComponent(userId)}`,
+        { method: "POST" }
+      ).catch(fail),
+    onDecide: (task, allow) =>
+      post(`/tasks/${encodeURIComponent(task.id)}/decide`, {
+        allow, ask_id: task.ask.id, user_id: userId,
+      }).catch(fail),
+    onAnswer: (task, text) =>
+      post(`/tasks/${encodeURIComponent(task.id)}/answer`, {
+        text, ask_id: task.ask.id, user_id: userId,
+      }).catch(fail),
+    onCheck: () => api("/tasks/check", { method: "POST" }).catch(fail),
+    // A message the app can't answer itself, handed over as a job.
+    onHand: (answer) => {
+      const question = chat.messages[chat.messages.indexOf(answer) - 1];
+      if (!mika?.connected) setMikaSheet(true);
+      else if (question)
+        post("/tasks", {
+          goal: question.content.replace(/^\s*\/tasks?\b\s*/i, ""), worker: "mika", channel: chat.channel,
+          conversation_id: chat.id, message_id: answer.id,
+        }).catch(fail);
+    },
+    // Your yes to send one result to the model, for one answer.
+    onShare: (answer, ids) => {
+      const question = chat.messages[chat.messages.indexOf(answer) - 1];
+      if (question?.role === "user") chat.send(question.content, { retry: answer, share: ids });
+    },
+    onForget: async (task) => {
+      const yes = await ask({
+        title: "Delete this result?",
+        text: "Its steps and result go from this phone's Sally. The job stays in the list. Mika keeps her own copy in her app.",
+        action: "Delete it",
+      });
+      if (yes) api(`/tasks/${encodeURIComponent(task.id)}/forget`, { method: "POST" }).catch(fail);
+    },
+    onModel: () => openSettings("model"),
+    // One tap from the chat: which provider answers from now on.
+    onSwitch: (at) =>
+      setMenu({
+        at,
+        title: "Who answers in your chats",
+        items: [
+          ...model.providers.map((one) => ({
+            label: nameOf(one),
+            hint: one.state === "refused" ? "Needs a fix" : one.state === "later" ? `${one.name}, couldn't answer last time` : one.name,
+            on: one.used,
+            run: () => (one.state === "refused" ? openSettings("model") : useProvider(one).then((done) => done && say(`${nameOf(one)} answers now`))),
+          })),
+          { label: "Providers and keys", Icon: SlidersHorizontal, run: () => openSettings("model") },
+        ],
+      }),
+    mika: Boolean(mika?.connected),
+    model,
+    onAgain: (task) =>
+      post("/tasks", {
+        goal: task.goal, user_id: userId, worker: task.worker, channel: task.channel,
+      })
+        .then((next) => go("tasks", next.id))
+        .catch(fail),
+    onChat: (task) => openChat(task.conversation_id),
+  };
+  const addTask = async (goal, channel) => {
+    if (!usual(workers)) {
+      say("Connect a worker first");
+      go("workers");
+      return false;
     }
-
-    setRestarting(true);
-
-    try {
-      await api("/settings/restart", { method: "POST" });
-    } catch (err) {
-      setRestarting(false);
-      setError(err.message);
-      return;
-    }
-
-    let down = false;
-
-    const poll = window.setInterval(async () => {
-      try {
-        await api("/health");
-        if (down) {
-          window.clearInterval(poll);
-          window.location.reload();
-        }
-      } catch {
-        down = true;
+    return post("/tasks", { goal, user_id: userId, worker: usual(workers), channel }).then(
+      () => true,
+      (err) => {
+        fail(err);
+        return false;
       }
-    }, 1500);
+    );
   };
 
-  // Memory view: load on open and (debounced) while typing a search.
+  const useProvider = (one) =>
+    api(`/model/${encodeURIComponent(one.id)}/use`, { method: "POST" }).then((next) => {
+      setModel(next);
+      return true;
+    }, fail);
+  // What went wrong is kept with the provider, so read it again.
   useEffect(() => {
-    if (view !== "memory") return undefined;
+    if (chat.offer) api("/model").then(setModel, () => {});
+  }, [chat.offer]);
 
-    const timer = window.setTimeout(() => {
-      loadMemories().catch((err) => setError(err.message));
-    }, 250);
+  /* ---------- settings ---------- */
 
-    return () => window.clearTimeout(timer);
-  }, [view, memoryQuery]);
+  const news = useNews(health?.version, `${settings.open} ${settings.panel}`);
 
-  const stopGenerating = () => abortRef.current?.abort();
-
-  const sendMessage = async (prefilled) => {
-    const text = (prefilled ?? message).trim();
-
-    if (!text || busy) return;
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    const stamp = Date.now();
-    const userItem = {
-      id: `local-${stamp}`,
-      role: "user",
-      content: text,
-      created_at: new Date().toISOString(),
-    };
-    const replyId = `reply-${stamp}`;
-    let accepted = false;
-    let activeId = conversationId;
-
-    const patchReply = (patch) =>
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === replyId ? { ...item, ...patch } : item
-        )
-      );
-
-    stickRef.current = true;
-    setMessages((current) => [...current, userItem]);
-    setMessage("");
-    setBusy(true);
-    setError("");
-
-    try {
-      const response = await fetch("/chat/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          user_id: userId,
-          source: "web",
-          conversation_id: conversationId,
-        }),
-        signal: controller.signal,
-      }).catch((err) => {
-        if (err.name === "AbortError") throw err;
-        throw new Error("Can't reach SALLY. Is the server running?");
-      });
-
-      if (!response.ok) {
-        let detail = "";
-        try {
-          detail = (await response.json()).detail;
-        } catch {
-          // Non-JSON error body.
-        }
-        throw new Error(detail || "SALLY could not process the request.");
-      }
-
-      await readEvents(response, (event) => {
-        if (event.type === "start") {
-          accepted = true;
-          activeId = event.conversation_id;
-          setConversationId(event.conversation_id);
-          setMessages((current) => [
-            ...current,
-            {
-              id: replyId,
-              role: "assistant",
-              content: "",
-              created_at: new Date().toISOString(),
-              streaming: true,
-              route: event.route,
-            },
-          ]);
-        } else if (event.type === "token") {
-          setMessages((current) =>
-            current.map((item) =>
-              item.id === replyId
-                ? { ...item, content: item.content + event.text }
-                : item
-            )
-          );
-        } else if (event.type === "done") {
-          if (!event.answer) {
-            setMessages((current) =>
-              current.filter((item) => item.id !== replyId)
-            );
-            setError(event.error || "SALLY returned an empty response.");
-          } else {
-            patchReply({
-              id: `assistant-${event.task_id}`,
-              content: event.answer,
-              streaming: false,
-              agent_name: event.agent_name,
-              route: event.route,
-              elapsed_ms: event.elapsed_ms,
-              trace: event.trace,
-            });
-          }
-        } else if (event.type === "error") {
-          throw new Error(event.detail);
-        }
-      });
-    } catch (err) {
-      if (err.name === "AbortError") {
-        patchReply({ streaming: false, stopped: true });
-      } else {
-        setError(err.message);
-
-        setMessages((current) =>
-          current.filter(
-            (item) =>
-              !(item.id === replyId && !item.content) &&
-              !(item.id === userItem.id && !accepted)
-          )
-        );
-
-        patchReply({ streaming: false });
-
-        if (!accepted) setMessage(text);
-      }
-    } finally {
-      abortRef.current = null;
-      setBusy(false);
-      textareaRef.current?.focus();
-
-      loadConversations()
-        .then((list) => {
-          const match = list.find((item) => item.id === activeId);
-          if (match) setConversationTitle(match.title);
-        })
-        .catch(() => {});
-    }
-  };
-
-  const copyMessage = async (item) => {
-    try {
-      await navigator.clipboard.writeText(item.content);
-      setCopiedId(item.id);
-      window.setTimeout(
-        () => setCopiedId((current) => (current === item.id ? null : current)),
-        1400
-      );
-    } catch {
-      setError("Clipboard access is unavailable.");
-    }
-  };
-
-  const tabs = [
-    ["chat", "Chat"],
-    ["memory", "Memory"],
-    ["tools", "Tools"],
-    ["system", "System"],
-    ["settings", "Settings"],
-    ["help", "Help"],
-  ];
+  const openSettings = (panel = "") => setSettings({ open: true, panel });
+  const closeSettings = () => setSettings((now) => ({ ...now, open: false }));
 
   const commands = [
-    { name: "help", hint: "What SALLY can do and how to ask", run: () => setView("help") },
-    { name: "new", hint: "Start a new conversation", run: newConversation },
-    { name: "history", hint: "Open conversation history", run: () => setSidebarOpen(true) },
-    { name: "memory", hint: "See and manage what SALLY remembers", run: () => setView("memory") },
-    { name: "tools", hint: "List the tools SALLY can use", run: () => setView("tools") },
-    { name: "system", hint: "Model and machine details", run: () => setView("system") },
-    { name: "settings", hint: "Change the model and other settings", run: () => setView("settings") },
+    { name: "help", hint: "What Sally can do and how to ask", run: () => openSettings("help") },
+    { name: "task", hint: "Start work in the background", run: newTask },
+    { name: "saved", hint: "Your saved prompts", run: () => setSavedSheet(true) },
+    { name: "tasks", hint: "See every job", run: () => go("tasks") },
+    { name: "workers", hint: "See who does the jobs", run: () => go("workers") },
+    { name: "brain", hint: "Open the notes your agents share", run: () => go("brain") },
+    { name: "new", hint: "Start a new chat", run: startNew },
+    { name: "find", hint: "Find words in this chat", run: () => setFinding(true) },
+    { name: "history", hint: "Open your channels and chats", run: showChats },
+    { name: "memory", hint: "See what Sally remembers", run: () => openSettings("memory") },
+    { name: "tools", hint: "See the exact tools", run: () => openSettings("tools") },
+    { name: "system", hint: "Model and machine details", run: () => openSettings("system") },
+    { name: "settings", hint: "Change the look, the model and more", run: () => openSettings() },
     {
       name: "theme",
-      hint: "Switch between light and dark",
-      run: () => setTheme((current) => (current === "dark" ? "light" : "dark")),
+      hint: "Switch between light, dark and blue-green",
+      run: () => {
+        const shown = LOOKS.slice(1).map(([key]) => key);
+        const now = shown.indexOf(document.documentElement.dataset.theme);
+        setLook(shown[(now + 1) % shown.length]);
+      },
     },
-  ];
+  ].filter(({ name }) => !PHONE || !["memory", "tools", "system"].includes(name));
+  // From the help page a command has to leave the sheet first.
+  const fromHelp = commands.map((command) => ({
+    ...command,
+    run: () => {
+      closeSettings();
+      command.run();
+    },
+  }));
 
-  const slashQuery =
-    view === "chat" && /^\/[a-z]*$/i.test(message)
-      ? message.slice(1).toLowerCase()
-      : null;
-  const menuItems =
-    slashQuery === null
-      ? []
-      : commands.filter((command) => command.name.startsWith(slashQuery));
-  const menuOpen = menuItems.length > 0 && !menuDismissed;
-  const activeIndex = Math.min(menuIndex, Math.max(0, menuItems.length - 1));
+  const asking = (tasks || []).filter((task) => task.state === "asking");
+  const needs = { asking: asking.length, inbox };
+  const out = phone && drawer;
 
-  const runCommand = (command) => {
-    setMessage("");
-    setMenuIndex(0);
-    command.run();
-  };
-
-  const toggleDetails = (id) =>
-    setOpenDetails((current) => (current === id ? null : id));
-
-  const tryExample = (example) => {
-    setView("chat");
-    sendMessage(example);
-  };
-
-  const prettyName = (name) =>
-    name.replace(/_/g, " ").replace(/^./, (char) => char.toUpperCase());
-
-  const stateLabel =
-    online === false ? "Offline" : health?.status === "ok" ? "Ready" : "Connecting";
-  const dotClass = `dot ${online === false ? "off" : online ? "on" : ""}`;
-  const awaitingFirstToken = busy && !messages.some((item) => item.streaming);
-
-  return (
-    <div className="shell">
-      <header className="bar">
-        <button
-          className="ghost"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Conversation history"
-          title="History"
-        >
-          <History size={18} />
-        </button>
-
-        <div className="brand">
-          <strong>SALLY</strong>
-          <span className="state" title={stateLabel}>
-            <span className={dotClass} />
-            <em>{stateLabel}</em>
+  const notices = (
+    <>
+      {online === false && (
+        <div className="notice enter" role="alert">
+          <span>
+            {PHONE ? OFFLINE : "Sally isn't answering. Start her on your PC, then try again."}
           </span>
-        </div>
-
-        <nav className="tabs" aria-label="Sections">
-          {tabs.map(([key, label]) => (
-            <button
-              key={key}
-              className={view === key ? "tab on" : "tab"}
-              aria-current={view === key ? "page" : undefined}
-              onClick={() => setView(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="bar-actions">
-          <button
-            className="ghost"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            aria-label="Toggle dark mode"
-            title="Toggle theme"
-          >
-            {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <button
-            className="ghost"
-            onClick={newConversation}
-            aria-label="New conversation"
-            title="New conversation"
-          >
-            <Plus size={19} />
+          <button className="secondary small" onClick={reconnect}>
+            Try again
           </button>
         </div>
-      </header>
-
-      {sidebarOpen && (
-        <div className="scrim" onClick={() => setSidebarOpen(false)} />
       )}
-
-      <aside
-        className={sidebarOpen ? "drawer open" : "drawer"}
-        aria-hidden={!sidebarOpen}
-      >
-        <div className="drawer-head">
-          <strong>Conversations</strong>
+      {error && !(online === false && error === OFFLINE) && (
+        <div className="notice bad enter" role="alert">
+          <span>{error}</span>
           <button
-            className="ghost"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Close history"
+            className="icon"
+            onClick={() => {
+              setError("");
+              chat.setOffer(null);
+            }}
+            aria-label="Dismiss"
           >
             <X size={18} />
           </button>
-        </div>
-
-        <button className="primary wide" onClick={newConversation}>
-          <Plus size={16} /> New conversation
-        </button>
-
-        <ul className="history">
-          {conversations.length === 0 && (
-            <li className="muted pad">Nothing saved yet.</li>
+          {chat.offer && (
+            <div className="offer">
+              {chat.offer.others.map((one) => (
+                <button className="secondary small" key={one.id} onClick={async () => (await useProvider(one)) && chat.offer.again()}>
+                  Ask {nameOf(one)}
+                </button>
+              ))}
+              <button className="secondary small" onClick={() => openSettings("model")}>
+                Open Models
+              </button>
+            </div>
           )}
-          {conversations.map((conversation) => (
-            <li key={conversation.id}>
-              <button
-                className={
-                  conversation.id === conversationId ? "row current" : "row"
-                }
-                onClick={() => openConversation(conversation.id)}
-                tabIndex={sidebarOpen ? 0 : -1}
-              >
-                <span>{conversation.title}</span>
-                <small>{formatDate(conversation.updated_at)}</small>
-              </button>
-              <button
-                className="ghost del"
-                onClick={() => deleteConversation(conversation)}
-                aria-label={`Delete ${conversation.title}`}
-                tabIndex={sidebarOpen ? 0 : -1}
-              >
-                <Trash2 size={15} />
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        <p className="muted foot">
-          Stored locally on this machine · {userId.slice(0, 8)}…
-        </p>
-      </aside>
-
-      {error && (
-        <div className="notice" role="alert">
-          <span>{error}</span>
-          <button className="ghost" onClick={() => setError("")} aria-label="Dismiss">
-            <X size={15} />
-          </button>
         </div>
       )}
+    </>
+  );
 
-      {view === "chat" && (
-        <main className="chat">
-          <div className="scroller" ref={scrollRef} onScroll={handleScroll}>
-            <div className="column" role="log" aria-live="polite" aria-label="Conversation">
-              {messages.length === 0 && !busy ? (
-                <div className="hello">
-                  <h1>Good to see you.</h1>
-                  <p>
-                    Just talk to me. I'll work out when you're chatting, asking
-                    for something exact, or telling me something to remember.
-                  </p>
-                  <div className="starters">
-                    {STARTERS.map((prompt) => (
-                      <button key={prompt} onClick={() => sendMessage(prompt)}>
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                  <button className="linkish" onClick={() => setView("help")}>
-                    See everything SALLY can do →
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {conversationId && (
-                    <h2 className="title">{conversationTitle}</h2>
-                  )}
+  return (
+    <Shell.Provider value={{ openDrawer, say, openLink }}>
+      <div className={out ? "shell out" : "shell"} data-move={move || undefined}>
+        <Side
+          chat={chat}
+          view={view}
+          go={go}
+          needs={needs}
+          online={online}
+          state={online === false ? "Not answering" : online ? "Ready" : "Connecting"}
+          tasks={tasks || []}
+          onChannel={openChannel}
+          onNewChannel={newChannel}
+          onChannelMenu={channelMenu}
+          onOpen={openChat}
+          onNew={startNew}
+          onChatMenu={(entry, at) => chatMenu(entry, at, false)}
+          onSettings={() => openSettings()}
+          fresh={news.any}
+          hidden={phone && !drawer}
+        />
 
-                  {messages.map((item) =>
-                    item.role === "user" ? (
-                      <div className="turn user" key={item.id}>
-                        <div className="pill">
-                          <MessageContent text={item.content} />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="turn assistant" key={item.id}>
-                        <div className="who">S</div>
-                        <div className="body">
-                          <div className="text">
-                            <MessageContent
-                              text={item.content}
-                              streaming={item.streaming}
-                            />
-                          </div>
-
-                          {openDetails === item.id && item.trace && (
-                            <TraceDetails trace={item.trace} />
-                          )}
-
-                          {!item.streaming && (
-                            <div className="meta">
-                              <span>{formatTime(item.created_at)}</span>
-                              {routeLabel(item.route) && (
-                                <span className="tag">{routeLabel(item.route)}</span>
-                              )}
-                              {item.elapsed_ms != null && (
-                                <span>{formatElapsed(item.elapsed_ms)}</span>
-                              )}
-                              {item.stopped && <span>Stopped</span>}
-                              {item.trace && (
-                                <button
-                                  className="link"
-                                  onClick={() => toggleDetails(item.id)}
-                                  aria-expanded={openDetails === item.id}
-                                >
-                                  {openDetails === item.id ? "Hide details" : "Details"}
-                                </button>
-                              )}
-                              <button
-                                className="link"
-                                onClick={() => copyMessage(item)}
-                              >
-                                {copiedId === item.id ? (
-                                  <>
-                                    <Check size={13} /> Copied
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy size={13} /> Copy
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  )}
-
-                  {awaitingFirstToken && <Thinking />}
-                </>
+        <div
+          className="frame"
+          ref={(el) => {
+            frame.current = el;
+          }}
+        >
+          <div className="stage" inert={out ? "" : undefined}>
+            {notices}
+            <View key={view} move={move}>
+              {view === "chat" && (
+                <ChatPage
+                  chat={chat}
+                  tasks={tasks || []}
+                  jobs={{ ...jobs, item, onOpen: (task) => go("chat", task.id) }}
+                  onClose={close}
+                  commands={commands}
+                  onNew={startNew}
+                  onNewTask={newTask}
+                  onPrompts={() => setSavedSheet(true)}
+                  onHelp={() => openSettings("help")}
+                  onTitle={(asks) =>
+                    asks.length === 1 ? go("tasks", asks[0].id) : asks.length ? go("tasks") : showChats()
+                  }
+                  onMenu={(event) =>
+                    chat.current &&
+                    chatMenu(chat.current, event.currentTarget.getBoundingClientRect(), true)
+                  }
+                  finding={finding}
+                  onStopFinding={() => setFinding(false)}
+                  onError={setError}
+                  say={say}
+                />
               )}
-            </div>
+              {view === "tasks" && (
+                <TasksPage
+                  tasks={tasks}
+                  item={item}
+                  channels={chat.channels}
+                  channel={chat.channel}
+                  onNew={newTask}
+                  onAdd={addTask}
+                  onOpen={(task) => go("tasks", task.id)}
+                  onClose={close}
+                  {...jobs}
+                />
+              )}
+              {view === "workers" && (
+                <WorkersPage
+                  workers={workers}
+                  tasks={tasks}
+                  onNew={newTask}
+                  onOpen={(task) => go("tasks", task.id)}
+                  onConnect={connect}
+                  canConnect={PHONE ? ["mika"] : ["mika", "hermes"]}
+                />
+              )}
+              {view === "brain" && (
+                <BrainPage item={item} go={go} onClose={close} onError={setError} onInbox={setInbox} />
+              )}
+            </View>
+            <Bar view={view} go={go} needs={needs} />
           </div>
-
-          <div className="dock">
-            {menuOpen && (
-              <ul className="slash" role="listbox" aria-label="Commands">
-                {menuItems.map((command, index) => (
-                  <li
-                    key={command.name}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                  >
-                    <button
-                      className={index === activeIndex ? "on" : ""}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        runCommand(command);
-                      }}
-                    >
-                      <code>/{command.name}</code>
-                      <span>{command.hint}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="composer">
-              <textarea
-                ref={textareaRef}
-                value={message}
-                onChange={(event) => {
-                  setMessage(event.target.value);
-                  setMenuIndex(0);
-                  setMenuDismissed(false);
-                }}
-                onKeyDown={(event) => {
-                  if (menuOpen) {
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      const step = event.key === "ArrowDown" ? 1 : -1;
-                      setMenuIndex(
-                        (activeIndex + step + menuItems.length) % menuItems.length
-                      );
-                      return;
-                    }
-
-                    if (event.key === "Enter" || event.key === "Tab") {
-                      event.preventDefault();
-                      runCommand(menuItems[activeIndex]);
-                      return;
-                    }
-
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      setMenuDismissed(true);
-                      return;
-                    }
-                  }
-
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    slashQuery !== null &&
-                    menuItems.length === 0
-                  ) {
-                    event.preventDefault();
-                    setError(
-                      `Unknown command "/${slashQuery}". Type / to see the commands.`
-                    );
-                    return;
-                  }
-
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    sendMessage();
-                  }
-                }}
-                placeholder={busy ? "SALLY is replying…" : "Message SALLY"}
-                rows={1}
-                aria-label="Message SALLY"
-              />
-              {busy ? (
-                <button
-                  className="send stop"
-                  onClick={stopGenerating}
-                  aria-label="Stop generating"
-                  title="Stop"
-                >
-                  <Square size={14} fill="currentColor" />
-                </button>
-              ) : (
-                <button
-                  className="send"
-                  onClick={() => sendMessage()}
-                  disabled={!message.trim()}
-                  aria-label="Send message"
-                >
-                  <ArrowUp size={18} />
-                </button>
-              )}
-            </div>
-            <p className="hint">
-              Enter to send · Shift + Enter for a new line · Type / for commands
-            </p>
-          </div>
-        </main>
-      )}
-
-      {view === "memory" && (
-        <main className="page">
-          <h1>Memory</h1>
-          <p className="muted">What SALLY has saved. Forget anything you don't want kept.</p>
-
-          <form
-            className="search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              loadMemories().catch((err) => setError(err.message));
-            }}
-          >
-            <Search size={16} />
-            <input
-              value={memoryQuery}
-              onChange={(event) => setMemoryQuery(event.target.value)}
-              placeholder="Search memory"
-              aria-label="Search memory"
-            />
-            {memoryQuery && (
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setMemoryQuery("")}
-                aria-label="Clear search"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </form>
-
-          {memories.length === 0 ? (
-            <p className="empty">
-              {memoryQuery.trim()
-                ? "No matching memories."
-                : "No memories yet. Saved facts and preferences will appear here."}
-            </p>
-          ) : (
-            <ul className="list">
-              {memories.map((memory) => (
-                <li key={memory.id}>
-                  <div>
-                    <p>{memory.content}</p>
-                    <small>
-                      <span className="chip">{memory.type}</span>
-                      {formatDate(memory.created_at)} · importance{" "}
-                      {Math.round(memory.importance * 100)}%
-                    </small>
-                  </div>
-                  <button
-                    className="ghost danger"
-                    onClick={() => forgetMemory(memory)}
-                    aria-label="Forget this memory"
-                    title="Forget"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {phone && (
+            <button className="shade" onClick={closeDrawer} tabIndex={out ? 0 : -1} aria-label="Close the drawer" />
           )}
-        </main>
-      )}
+        </div>
 
-      {view === "tools" && (
-        <main className="page">
-          <h1>Tools</h1>
-          <p className="muted">What SALLY can do on its own, right now.</p>
-
-          {tools.length === 0 ? (
-            <p className="empty">No tools reported.</p>
-          ) : (
-            <ul className="list">
-              {tools.map((tool) => (
-                <li key={tool.name}>
-                  <div>
-                    <p>
-                      <strong>{tool.name}</strong>
-                      <span className="chip">{tool.safety}</span>
-                    </p>
-                    <small>{tool.description}</small>
-                    <small>
-                      {tool.requires_inference
-                        ? "Verified result, explained by the model"
-                        : "Deterministic"}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </main>
-      )}
-
-      {view === "system" && (
-        <main className="page">
-          <h1>System</h1>
-          <p className="muted">
-            {shortModel(stats?.model)} · SALLY v{health?.version ?? "—"}
-          </p>
-
-          <dl className="facts">
-            {[
-              ["CPU", stats ? `${stats.cpu_percent}%` : "—"],
-              ["RAM", stats ? `${stats.ram_used_gb} / ${stats.ram_total_gb} GB` : "—"],
-              ["Disk", stats ? `${stats.disk_percent}% used` : "—"],
-              ["Memory database", stats ? `${stats.memory_db_mb} MB` : "—"],
-              ["Context window", stats ? `${stats.context_tokens} tokens` : "—"],
-              ["Web port", stats?.web_port ?? 5678],
-              ["Gateway", stateLabel],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatRuntime(value)}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <button
-            className="secondary"
-            onClick={loadEverything}
-          >
-            Refresh
-          </button>
-        </main>
-      )}
-
-
-      {view === "settings" && (
-        <main className="page">
-          <h1>Settings</h1>
-          <p className="muted">
-            Saved to your <code className="inline-code">.env</code> file. Changes apply after a restart.
-          </p>
-
-          {!settingsData ? (
-            <p className="empty">Loading…</p>
-          ) : (
-            <>
-              {(settingsData.restart_required || settingsNote) && (
-                <div className="restart-banner" role="status">
-                  <span>{settingsNote || "Some saved settings are waiting for a restart."}</span>
-                  {settingsData.restart_required && (
-                    <button className="primary" onClick={restartSally} disabled={restarting}>
-                      {restarting ? "Restarting…" : "Restart now"}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {settingsData.groups.map((group) => (
-                <section className="help" key={group.name}>
-                  <h2>{group.name}</h2>
-                  <div className="settings-group">
-                    {group.fields.map((field) => (
-                      <SettingField
-                        key={field.key}
-                        field={field}
-                        models={settingsData.models}
-                        value={draft[field.key] ?? field.value}
-                        onChange={(next) => changeSetting(field.key, next)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-
-              <p className="muted locked-note">
-                Not editable here, for safety: {settingsData.locked.join(", ")}. Edit{" "}
-                <code className="inline-code">.env</code> by hand to change who can reach SALLY.
-              </p>
-
-              <div className="savebar">
-                <span className="muted">
-                  {Object.keys(draft).length
-                    ? `${Object.keys(draft).length} unsaved change${Object.keys(draft).length === 1 ? "" : "s"}`
-                    : "No changes"}
-                </span>
-                <button
-                  className="secondary"
-                  onClick={() => setDraft({})}
-                  disabled={Object.keys(draft).length === 0}
-                >
-                  Discard
-                </button>
-                <button
-                  className="primary"
-                  onClick={saveSettings}
-                  disabled={Object.keys(draft).length === 0 || savingSettings}
-                >
-                  {savingSettings ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </>
-          )}
-        </main>
-      )}
-
-      {view === "help" && (
-        <main className="page">
-          <h1>How to use SALLY</h1>
-          <p className="muted">Click any example to try it right away.</p>
-
-          {!helpData ? (
-            <p className="empty">Loading…</p>
-          ) : (
-            <>
-              <section className="help">
-                <h2>Just talk</h2>
-                <p>
-                  No commands needed. Write the way you would to a person and
-                  SALLY works out whether you're chatting, asking for something
-                  exact, or telling her something to remember. Free
-                  conversation runs on a small local model, so double-check
-                  facts that matter.
-                </p>
-              </section>
-
-              {helpData.memory && (
-                <section className="help">
-                  <h2>
-                    Memory <small>she remembers what you tell her</small>
-                  </h2>
-                  <p>{helpData.memory.description}</p>
-                  <p className="say-label">Say it your way, for example:</p>
-                  <ul className="say">
-                    {helpData.memory.say.map((phrase) => (
-                      <li key={phrase}>{phrase}</li>
-                    ))}
-                  </ul>
-                  <div className="examples">
-                    {helpData.memory.examples.map((example) => (
-                      <button
-                        key={example}
-                        className="example"
-                        onClick={() => tryExample(example)}
-                        disabled={busy}
-                      >
-                        {example}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              <section className="help">
-                <h2>
-                  Tools <small>instant, exact answers</small>
-                </h2>
-                <ul className="list">
-                  {helpData.tools.map((tool) => (
-                    <li key={tool.name}>
-                      <div>
-                        <p>
-                          <strong>{prettyName(tool.name)}</strong>
-                        </p>
-                        <small>{tool.description}</small>
-                        <div className="examples">
-                          {tool.examples.map((example) => (
-                            <button
-                              key={example}
-                              className="example"
-                              onClick={() => tryExample(example)}
-                              disabled={busy}
-                            >
-                              {example}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="help">
-                <h2>
-                  Agents <small>several steps, so slower</small>
-                </h2>
-                <ul className="list">
-                  {helpData.agents.map((agent) => (
-                    <li key={agent.name}>
-                      <div>
-                        <p>
-                          <strong>{agent.title}</strong>
-                        </p>
-                        <small>{agent.description}</small>
-                        <div className="examples">
-                          {agent.examples.map((example) => (
-                            <button
-                              key={example}
-                              className="example"
-                              onClick={() => tryExample(example)}
-                              disabled={busy}
-                            >
-                              {example}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="help">
-                <h2>
-                  Commands <small>type / in the message box</small>
-                </h2>
-                <ul className="list">
-                  {commands.map((command) => (
-                    <li key={command.name}>
-                      <div>
-                        <p>
-                          <code className="inline-code">/{command.name}</code>
-                        </p>
-                        <small>{command.hint}</small>
-                      </div>
-                      <button
-                        className="secondary"
-                        onClick={() => {
-                          setView("chat");
-                          command.run();
-                        }}
-                      >
-                        Run
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="help">
-                <h2>Tips</h2>
-                <ul className="tips">
-                  {helpData.tips.map((tip) => (
-                    <li key={tip}>{tip}</li>
-                  ))}
-                </ul>
-              </section>
-            </>
-          )}
-        </main>
-      )}
-    </div>
+        {PHONE && (
+          <Sheet open={Boolean(counting)} onClose={() => setCounting(null)} title="Token use of this chat" done="Done">
+            {counting && <ChatUsage id={counting.id} onError={setError} />}
+          </Sheet>
+        )}
+        <SettingsSheet
+          {...settings}
+          setPanel={(panel) => setSettings({ open: true, panel })}
+          onClose={closeSettings}
+          look={look}
+          setLook={setLook}
+          motion={motion}
+          setMotion={setMotion}
+          notice={settings.open && notices}
+          ask={ask}
+          onError={setError}
+          stats={stats}
+          health={health}
+          news={news}
+          online={online}
+          onRefresh={reconnect}
+          mika={mika}
+          model={model}
+          onModel={setModel}
+          onMika={() => {
+            closeSettings();
+            setMikaSheet(true);
+          }}
+          busy={chat.busy}
+          commands={fromHelp}
+          onTry={(example) => {
+            closeSettings();
+            go("chat");
+            chat.send(example);
+          }}
+        />
+        <SavedSheet
+          open={savedSheet}
+          onClose={() => setSavedSheet(false)}
+          say={say}
+          onUse={(text) => {
+            go("chat");
+            chat.write(after(chat.message, text));
+            window.setTimeout(() => chat.inputRef.current?.focus(), 80);
+          }}
+        />
+        <NewTaskSheet
+          open={taskSheet}
+          onClose={() => setTaskSheet(false)}
+          userId={userId}
+          workers={workers}
+          asked={forWorker}
+          onConnect={() => {
+            setTaskSheet(false);
+            if (PHONE) setMikaSheet(true);
+            else go("workers");
+          }}
+          channel={chat.channels.find((one) => one.id === chat.channel) || chat.channels[0]}
+          onStarted={(task) => {
+            setTaskSheet(false);
+            go("tasks", isWide() ? task.id : null);
+          }}
+        />
+        {PHONE && (
+          <MikaSheet
+            open={mikaSheet}
+            onClose={() => setMikaSheet(false)}
+            mika={mika}
+            onChange={setMika}
+            ask={ask}
+            say={say}
+          />
+        )}
+        {!PHONE && (
+          <WorkerSheet
+            name={linking}
+            onClose={() => setLinking(null)}
+            links={links}
+            onChange={setLinks}
+            ask={ask}
+            say={say}
+          />
+        )}
+        <Menu {...menu} onClose={() => setMenu(NO_MENU)} />
+        {askDialog}
+        <Toast word={word} />
+      </div>
+    </Shell.Provider>
   );
 }
 

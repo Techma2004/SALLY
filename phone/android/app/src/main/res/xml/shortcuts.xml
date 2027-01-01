@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hold Sally's icon to start right where you want. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="speak"
+        android:icon="@drawable/ic_speak"
+        android:shortcutShortLabel="@string/speak">
+        <intent
+            android:action="app.sally.station.SPEAK"
+            android:targetPackage="app.sally.station"
+            android:targetClass="app.sally.station.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_chat"
+        android:icon="@drawable/ic_new_chat"
+        android:shortcutShortLabel="@string/new_chat">
+        <intent
+            android:action="app.sally.station.NEW_CHAT"
+            android:targetPackage="app.sally.station"
+            android:targetClass="app.sally.station.MainActivity" />
+    </shortcut>
+</shortcuts>

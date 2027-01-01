@@ -1,0 +1,177 @@
+/* ---------- a job: a ring that fills, and its line ---------- */
+
+.state { display: inline-flex; align-items: baseline; gap: 7px; color: var(--muted); font-weight: 600; font-size: 15px; animation: slide var(--calm) var(--out); }
+.state small { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+[data-state="running"] .state, [data-state="stopping"] .state, [data-state="done"] .state { color: var(--track); }
+[data-state="failed"] .state, [data-state="unknown"] .state { color: var(--danger); }
+[data-state="asking"] .state { color: var(--alert); }
+
+.ring { flex: none; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; --ring: var(--track); }
+[data-state="asking"] .ring { --ring: var(--alert); }
+[data-state="failed"] .ring, [data-state="unknown"] .ring { --ring: var(--danger); }
+[data-state="stopped"] .ring, [data-state="queued"] .ring { --ring: var(--edge); }
+.ring-all { stroke: var(--line); }
+[data-state="queued"] .ring-all { stroke: var(--edge); stroke-dasharray: 1 4.4; }
+.ring-done { stroke: var(--ring); transition: stroke-dashoffset var(--slow) var(--out); }
+[data-state="queued"] .ring-done { display: none; }
+[data-state="done"] .ring-all { fill: var(--ring); stroke: var(--ring); }
+.ring-sign { stroke: var(--ring); transform-origin: 12px 12px; animation: pop var(--slow) var(--out); }
+[data-state="done"] .ring-sign { stroke: var(--surface); }
+.ring-dot { fill: var(--ring); }
+[data-state="running"] .ring-dot, [data-state="stopping"] .ring-dot { animation: ahead 1.4s ease-in-out infinite; }
+
+.spin { flex: none; width: 14px; height: 14px; border: 2.5px solid var(--line); border-top-color: var(--track, var(--accent)); border-radius: 50%; animation: spin 0.9s linear infinite; }
+
+.job { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 12px; margin-top: 12px; padding: 14px 16px 12px 14px; background: var(--surface); border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.job.current { box-shadow: inset 0 0 0 2px var(--track); }
+.job-main { min-width: 0; }
+.job-open { display: block; width: 100%; font-weight: 600; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.job-state { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-top: 2px; }
+.job-state > small { color: var(--muted); }
+/* The whole card opens the job. Its buttons stay above. */
+.job-open::after { content: ""; position: absolute; inset: 0; border-radius: 18px; }
+.job-open:focus-visible { outline: 0; }
+.job-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.job-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.job-foot:has(button) { min-height: 36px; }
+.job-foot p { min-width: 0; color: var(--muted); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.job > .ring { grid-area: 1 / 1; }
+.job > .job-main { grid-area: 1 / 2; }
+/* What it asks hangs off its ring: a line down, a bend, then the question. */
+.job[data-state="asking"]::before { content: ""; grid-area: 1 / 1; justify-self: center; width: 2px; margin: 32px 0 0; background: var(--alert); }
+.branch { position: relative; grid-column: 1 / -1; padding-left: 28px; }
+.branch::before { content: ""; position: absolute; top: 0; left: 12px; width: 10px; height: 36px; border: solid var(--alert); border-width: 0 0 2px 2px; border-radius: 0 0 0 10px; }
+.job .secondary, .job .permission { position: relative; z-index: 1; }
+
+.route { display: flex; height: 12px; margin: 12px 0 8px; }
+.route i { position: relative; flex: 0 1 34px; min-width: 12px; }
+.route i:first-child { flex: none; width: 12px; }
+.route i::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; background: var(--track); border-radius: 50%; }
+.route i + i::before { content: ""; position: absolute; top: 5px; right: 6px; left: -6px; height: 2px; background: var(--track); transform-origin: 0 50%; }
+.route .fresh::before { animation: grow var(--slow) var(--out); }
+.route .fresh::after { animation: settle var(--slow) var(--out); }
+.route .next::before { right: 11px; left: -1px; background: repeating-linear-gradient(90deg, var(--edge) 0 3px, transparent 3px 6px); }
+.route .next::after { background: none; box-shadow: inset 0 0 0 2px var(--track); }
+[data-state="running"] .route .next::after { animation: ahead 1.4s ease-in-out infinite; }
+[data-state="failed"] .route, [data-state="stopped"] .route, [data-state="unknown"] .route { --track: var(--edge); }
+
+/* ---------- groups, and jobs that ended ---------- */
+
+.group { margin-top: 26px; }
+
+/* The files a job made. */
+.made { grid-column: 1 / -1; min-width: 0; margin-top: 12px; }
+.made ul { display: grid; gap: 14px; }
+.made li { min-width: 0; }
+.made img, .made video { display: block; width: 100%; max-height: 420px; object-fit: contain; background: var(--raised); border-radius: 14px; }
+.made audio { display: block; width: 100%; }
+.made-picture { display: block; width: 100%; padding: 0; }
+.made-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.made-row > svg { flex: none; color: var(--muted); }
+.made-row span { flex: 1; min-width: 0; }
+.made-row strong { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.made-row small { color: var(--muted); }
+.made > .secondary { margin-top: 10px; }
+.group > h2 { display: flex; align-items: center; gap: 8px; }
+.group > h2 + .muted { margin-top: 2px; font-size: 15px; }
+.group > h2 > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; }
+.group > h2 small { color: var(--muted); font: 400 15px var(--sans); }
+.group > h2 svg { margin-left: auto; color: var(--muted); transition: transform var(--calm) var(--out); }
+.folded > h2 svg { transform: rotate(-90deg); }
+.fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--slow) var(--out), opacity var(--slow) var(--out); }
+.fold > div { min-height: 0; }
+.folded .fold { grid-template-rows: 0fr; opacity: 0; }
+.folded .fold > div { overflow: hidden; }
+
+.note-list { margin-top: 8px; border-top: 1px solid var(--line); }
+.ended { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 14px; width: 100%; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.ended .ring { grid-row: 1 / 3; }
+.ended-goal { font-weight: 500; overflow-wrap: anywhere; }
+.ended time { color: var(--muted); font-size: 14px; }
+.ended .state { grid-column: 2; font-size: 14px; font-weight: 500; animation: none; }
+[data-state="done"].ended .ring-sign { stroke: var(--bg); }
+.ended.current, .note-row.current { margin: 0 -10px; padding-right: 14px; padding-left: 14px; width: calc(100% + 20px); background: var(--accent-soft); border-color: transparent; border-radius: 12px; }
+
+/* ---------- finding and adding ---------- */
+
+.finder { display: flex; align-items: center; gap: 8px; }
+.finder .search { flex: 1; min-width: 0; margin: 0; }
+.filter { position: relative; height: 46px; background: var(--sunken); }
+.filter.on { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+.quick { position: sticky; bottom: var(--bar); z-index: 5; display: flex; flex: none; align-items: center; gap: 4px; width: min(720px, calc(100% - 24px)); margin: auto auto 0; padding: 5px 5px 5px 20px; background: var(--raised); border-radius: 27px; box-shadow: 0 0 0 1px var(--edge), var(--lift); }
+.quick:focus-within { box-shadow: 0 0 0 2px var(--accent), var(--lift); }
+.quick input { flex: 1; min-width: 0; height: 44px; background: none; border: 0; outline: 0; }
+
+/* ---------- one job ---------- */
+
+.detail-state { display: flex; align-items: center; gap: 10px; }
+.detail-state .state { font-size: 16px; }
+.detail h1 { margin-top: 6px; overflow-wrap: anywhere; }
+.detail section { margin-top: 28px; }
+.job-facts { display: flex; flex-wrap: wrap; gap: 10px 32px; margin-top: 16px; }
+.job-facts dt { color: var(--muted); font-size: 14px; }
+.job-facts dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.outcome { padding: 14px 16px; background: var(--accent-soft); border-radius: 14px; overflow-wrap: anywhere; }
+.outcome.bad { background: var(--danger-soft); }
+
+.stops { margin-top: 12px; }
+.stops li { position: relative; display: flex; justify-content: space-between; gap: 14px; padding-left: 30px; }
+.stops span { min-width: 0; overflow-wrap: anywhere; }
+.step { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.step code { display: block; margin-top: 2px; color: var(--muted); font: 14px var(--mono); }
+.stops time { flex: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.stops li::after { content: ""; position: absolute; top: 5px; left: 1px; width: 14px; height: 14px; background: var(--track); border-radius: 50%; }
+.stops li:not(:last-child) { padding-bottom: 18px; }
+.stops li::before { content: ""; position: absolute; top: 19px; bottom: -5px; left: 7px; width: 2px; background: var(--track); transform-origin: 50% 0; }
+.stops li:last-child::before { display: none; }
+.stops .fresh > * { animation: rise var(--slow) var(--out); }
+.stops .fresh::after { animation: settle var(--slow) var(--out); }
+.stops .next { color: var(--muted); }
+.stops li:has(+ .next)::before { background: repeating-linear-gradient(var(--edge) 0 3px, transparent 3px 6px); animation: drop var(--slow) var(--out); }
+.stops .next::after { background: none; box-shadow: inset 0 0 0 3px var(--track); }
+[data-state="running"] .stops .next::after { animation: ahead 1.4s ease-in-out infinite; }
+[data-state="failed"] .stops, [data-state="stopped"] .stops, [data-state="unknown"] .stops { --track: var(--edge); }
+
+/* ---------- a worker asks ---------- */
+
+.permission { margin-top: 12px; padding: 14px 16px 16px; background: var(--alert-soft); border-radius: 14px; }
+.permission > strong { display: flex; gap: 8px; font-size: 17px; line-height: 1.35; }
+.permission > strong svg { flex: none; margin-top: 3px; color: var(--alert); }
+.permission blockquote { margin-top: 10px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border-radius: 10px; }
+.permission p { margin-top: 10px; font-size: 15px; }
+.permission .actions { margin-top: 12px; }
+.permission .actions button { flex: 1; }
+
+/* ---------- starting one ---------- */
+
+.choices { margin-top: 20px; }
+.choices legend { font-weight: 500; }
+.choices label { display: flex; align-items: center; gap: 12px; min-height: 58px; border-bottom: 1px solid var(--line); }
+.choices label { --pick: var(--track); }
+.choices strong, .choices small { display: block; }
+.choices small { color: var(--muted); }
+.choices label:has(:disabled) strong { color: var(--muted); font-weight: 500; }
+
+/* ---------- workers ---------- */
+
+.worker { display: flex; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.worker > div { flex: 1; min-width: 0; }
+.worker-icon { position: relative; display: grid; flex: none; place-items: center; width: 48px; height: 48px; color: var(--surface); background: var(--track); border-radius: 50%; }
+.worker.away .worker-icon { color: var(--track); background: none; box-shadow: inset 0 0 0 2px var(--track); }
+.worker h2 { font-size: 21px; }
+.worker-place { display: flex; flex-wrap: wrap; gap: 0 14px; margin-bottom: 8px; color: var(--muted); }
+.worker-place span { color: var(--text); font-weight: 500; }
+.worker.away .worker-place span { color: var(--alert); }
+.worker .muted { margin-top: 6px; font-size: 15px; }
+.worker-job { display: flex; align-items: center; gap: 9px; min-height: 44px; margin-top: 6px; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.worker .secondary { margin-top: 10px; }
+
+/* A worker's own question */
+.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* A result in the chat */
+.job-result { grid-column: 1 / -1; min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.job-start { max-height: 19em; overflow: hidden; line-height: 1.5; }
+.job-start.more { mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent); }
+.job-result .secondary { margin-top: 8px; }

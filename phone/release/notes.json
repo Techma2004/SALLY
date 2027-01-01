@@ -1,0 +1,68 @@
+[
+  {
+    "version": "0.7.0",
+    "added": [
+      "Pictures, video, voice notes and files that Mika makes now show in the chat. Open or share them from there.",
+      "A notification when a newer Sally is out, and a What's new highlight in Settings. Switch it off under About Sally.",
+      "Voice chat: talk to Sally, hear her answer, and she listens again.",
+      "Saved prompts: keep what you often ask, with {blanks} to fill in. They stay on this phone and aren't in the backup file yet.",
+      "Hold one of your messages to edit and send it again, or to save it as a prompt.",
+      "Read every answer aloud, under Style and language.",
+      "Five colours to choose from, under Look and motion.",
+      "Save tokens, a switch under Token use: less of the chat is sent and answers are shorter."
+    ],
+    "fixed": [
+      "The practice worker is gone. Jobs go to Mika, so connect it first under Workers.",
+      "Long chats cost fewer tokens, because older long messages are sent shortened."
+    ],
+    "untried": "Tested with stand-ins for the services, not yet on a real phone or with a real Google key."
+  },
+  {
+    "version": "0.6.0",
+    "added": [
+      "Speak to Sally: tap the microphone, check the words, then send.",
+      "Read aloud: any answer, with your phone's own voice.",
+      "Share text from another app to Sally, or select words anywhere and choose Ask Sally.",
+      "Hold Sally's icon for New chat or Speak to Sally.",
+      "Ask next with one tap: Simpler, Shorter, More detail or Example.",
+      "Ways to start on the first screen: Teach me, Quiz me, Help me write and Plan.",
+      "Code in answers is coloured."
+    ],
+    "fixed": [
+      "Gemini answers sooner, because Sally now asks newer models to think briefly.",
+      "When Gemini is busy or the line drops, Sally asks again before giving up.",
+      "When a model isn't free with your key, Sally says so, and shows Google's error code.",
+      "Gemini's free models come first in the list."
+    ],
+    "untried": "Tested with stand-ins for the services, not yet on a real phone or with a real Google key."
+  },
+  {
+    "version": "0.5.0",
+    "added": [
+      "Several model providers, each with its own key. Tap one to chat with it, without typing a key again.",
+      "The name of the provider that answers stands beside the message box, and a tap there changes it.",
+      "When a provider can't answer, Sally says why and offers your others. She changes by herself only if you switch that on.",
+      "Swipe a message to reply to it: Sally's to the right, yours to the left.",
+      "Sally's own lists with search, in place of Android's grey ones.",
+      "A new About page, with these release notes, automatic downloads on Wi-Fi and a choice of download sources. Both are off until you switch them on."
+    ],
+    "fixed": [
+      "Testing a model could stay on \"Trying it…\". Now it shows how long it has waited, can be cancelled, and ends after 45 seconds with the reason.",
+      "Google's newer keys, which start with \"AQ.\", now go to Gemini's own address.",
+      "Your key is kept when a test fails, so you don't paste it again.",
+      "The gap in finished job cards is gone, and the round arrow no longer covers your text."
+    ],
+    "untried": "Tested with stand-ins for the services, not yet on a real phone or with a real Google key."
+  },
+  {
+    "version": "0.4.0",
+    "added": [
+      "Connect services through MCP, and add skills and plugins from a link, a file or your own words.",
+      "Settings has a page for each subject: memory, style and language, token use, what asks first, and more.",
+      "Long chats and long answers are much lighter on your phone.",
+      "The first version signed with Sally's lasting key, so later ones install over it and keep your data."
+    ],
+    "fixed": [],
+    "untried": "On a real phone, jobs for Mika worked. Testing a model could hang, which 0.5.0 fixes."
+  }
+]

@@ -228,6 +228,53 @@ The current web workspace includes:
 - live system/runtime information
 - response route and elapsed-time metadata
 
+On a phone the screens are tabs on a floating bar, and your channels and chats are in a drawer: pull the page to the right, or tap the menu button. From 900 px they stay at the side, and a job or a note opens beside its list. From 1120 px a job also opens beside the chat.
+
+- **Channels** keep the chats, jobs and unsent draft of one subject together. Everything from before channels is in **Main**. Deleting a channel moves its chats and jobs there.
+- **Messages:** press and hold one (or use its "…" button) to react, reply, copy, share or see its sources. A reply shows the message it answers, and SALLY reads that message last. **Try again** replaces the newest answer once a new one is saved.
+- **The chat menu** pins, shares, renames, searches, moves or deletes a chat.
+- **Settings** has the look (light, dark, blue-green, or the same as the device) and the motion (full, off, or as the device asks).
+
+The interface uses the Barlow typeface (SIL Open Font License 1.1), which is bundled so that it also works offline.
+
+### Background Tasks (beta)
+
+> **Beta.** This part is new. It was checked with stand-ins for Mika and Hermes, not with the real apps yet, so expect rough edges and keep an eye on the first jobs.
+
+In the chat, write `/task` and then one job per line. SALLY hands each job to a worker, and it goes on while you chat. The **Tasks** page starts jobs without the chat and shows live steps, results and a Stop button. Tasks are saved in the SQLite database. The workers go on while SALLY is closed, and she asks them how it went when she's back.
+
+Two workers can do jobs: [Mika](https://github.com/wangzan101/Mika) on your Android phone and [Hermes](https://github.com/NousResearch/hermes-agent) on your PC. Connect them on the **Workers** page, which also says where to find each key.
+
+- **Who gets a job:** start the line with a name (`mika: find a train`), or say "on my phone" or "on my PC". Otherwise Hermes gets it, or Mika when only she is connected.
+- **Your yes comes first:** SALLY asks before a job that could spend money, call or message someone, delete or install something, or change anything she can't judge. Plain rules decide this, not an AI model. Only a job that clearly just looks something up starts by itself.
+- **During a job** a worker can ask you something, or ask for a yes to one step. SALLY only ever passes on "once" or "no" for a step, never "always".
+- **Nothing runs twice:** a job keeps one ID. When a connection drops, SALLY asks about that same job instead of sending it again.
+- **Keys** go only to an address on this PC or your own network, and stay in `memory/workers.json`, which Git ignores and only your own account can read. That traffic isn't encrypted, so connect Mika over your own Wi-Fi or hotspot, not a shared one.
+
+To try it:
+
+1. Start SALLY and open **Workers**.
+2. Connect Mika, Hermes or both. The page shows each step: for Mika her Wi-Fi connection and key, for Hermes an `API_SERVER_KEY` you make up and `hermes gateway`.
+3. Press **Test and connect**. It sends no job.
+4. Start with a job that only looks something up, like `/task hermes: list the files in my Downloads folder`.
+
+### Shared Brain
+
+The brain is a folder of Markdown notes that you, SALLY and other agents share. It is `brain/` in the project by default (`BRAIN_PATH`), it stays out of Git, and you can open the same folder as a vault in Obsidian.
+
+- `brain/notes/` and any folder you add hold checked notes.
+- `brain/inbox/` holds what agents saved. Accept or refuse each one on the **Brain** page.
+- Refused notes move to the hidden `brain/.trash/` folder.
+- `private: true` at the top of a note keeps it out of every agent's search.
+
+Agents connect through MCP and get two tools, `search_brain` and `save_note`. Give each agent its own key while SALLY is running or stopped:
+
+```bash
+uv run python main.py brain-key hermes
+```
+
+The command prints the address and the header the agent needs. Running it again replaces that agent's key. The brain only answers programs on this computer.
+
 ### HTTP API
 
 FastAPI also exposes the underlying API. Useful endpoints include:
@@ -236,7 +283,31 @@ FastAPI also exposes the underlying API. Useful endpoints include:
 POST /chat
 GET  /conversations
 GET  /conversations/{conversation_id}
+PATCH /conversations/{conversation_id}
+PATCH /messages/{message_id}
+GET  /channels
+POST /channels
+PATCH /channels/{channel_id}
+DELETE /channels/{channel_id}
+PUT  /channels/{channel_id}/draft
 GET  /tools
+POST /tasks
+GET  /tasks
+GET  /tasks/stream
+POST /tasks/{task_id}/stop
+POST /tasks/{task_id}/decide
+POST /tasks/{task_id}/answer
+POST /tasks/check
+GET  /workers
+PUT  /workers/{name}
+DELETE /workers/{name}
+POST /workers/{name}/test
+GET  /brain
+GET  /brain/note
+POST /brain/notes
+POST /brain/accept
+POST /brain/refuse
+POST /mcp            (agents, with a key)
 GET  /memory
 GET  /memory/recent
 GET  /health

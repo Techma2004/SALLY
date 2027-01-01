@@ -1,15 +1,37 @@
 from __future__ import annotations
 
 import hmac
+import os
 import time
 from collections import OrderedDict, defaultdict, deque
 from threading import Lock
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
 from core.config import settings
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+# The names a browser on this PC uses for SALLY.
+_OWN_NAMES = set(_LOOPBACK_HOSTS)
+_ALLOWED_ORIGINS = {
+    origin.strip() for origin in os.getenv("SALLY_CORS_ORIGINS", "").split(",") if origin.strip()
+}
+
+
+def _from_own_page(request: Request) -> bool:
+    """False for a request that another website made your browser send.
+
+    Such a page can reach this PC, but its own address gives it away: in
+    ``Origin``, or in ``Host`` when its name was made to point here.
+    """
+    hosts = [f"//{request.headers.get('host', '')}"]
+    origin = request.headers.get("origin")
+    if origin:
+        if origin in _ALLOWED_ORIGINS:
+            return True
+        hosts.append(origin)
+    return all(urlsplit(host).hostname in _OWN_NAMES for host in hosts)
 
 
 def _client_host(request: Request) -> str:
@@ -56,6 +78,9 @@ async def require_local_or_api_key(request: Request) -> None:
                 "Set SALLY_API_KEY to allow authenticated non-local requests."
             ),
         )
+
+    if not _from_own_page(request):
+        raise HTTPException(status_code=403, detail="This came from another website.")
 
 
 class RateLimiter:

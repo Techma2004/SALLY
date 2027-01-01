@@ -38,11 +38,11 @@ You ask. She hands the work to the right agent, and waits for your button before
 - **Runs a language model on your own computer**, with no cloud account.
 - **Answers sums, dates, units and science questions exactly**, without guessing.
 - **Keeps conversations and memory** in a local database you can search.
+- **Hands jobs to Mika on your phone or [Hermes](https://github.com/NousResearch/hermes-agent) on your PC (beta).** Sally asks before a job that can't be taken back. It hasn't been tried with the real Mika and Hermes yet. [How to try it](docs/pc.md#background-tasks-beta).
 - **Works in your browser**, and through Telegram or WhatsApp if you set them up.
 
 ### Planned, not here yet
 
-- [Hermes](https://github.com/NousResearch/hermes-agent) as the agent for work on the PC.
 - Memory that the phone, the PC and their agents share.
 - Voice, pictures and attachments in the Android app.
 
