@@ -13,6 +13,8 @@ java {
 dependencies {
     // Android brings its own org.json and SQLite.
     implementation("org.json:json:20240303")
+    // The engine that runs the downloadable voice. The app takes Android's build of it.
+    implementation("com.microsoft.onnxruntime:onnxruntime:1.29.0")
     testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
     testImplementation(kotlin("test-junit"))
 }

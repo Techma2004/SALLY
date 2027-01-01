@@ -19,6 +19,33 @@ env:
   PRETEND_PHONE: ${{ contains(github.event.head_commit.message, '[pretend phone]') }}
 
 jobs:
+  # Downloads the real voice, about 104 MB, has it speak and has another program
+  # listen. It runs on the same kind of chip as a phone, and only when the commit
+  # message holds "[try voice]".
+  voice:
+    if: contains(github.event.head_commit.message, '[try voice]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Try the downloadable voice
+        run: |
+          SALLY_VOICE_TRY="$RUNNER_TEMP/voice-try" phone/android/gradlew --no-daemon -p phone/core test --tests '*VoiceTryTest' --rerun
+          python3 -m venv "$RUNNER_TEMP/ears"
+          "$RUNNER_TEMP/ears/bin/pip" install --quiet faster-whisper==1.2.1
+          "$RUNNER_TEMP/ears/bin/python" phone/test/hear_voice.py "$RUNNER_TEMP/voice-try"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: "!cancelled()"
+        with:
+          name: voice-samples
+          path: ${{ runner.temp }}/voice-try/sample-*.wav
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -68,6 +95,7 @@ jobs:
           rm "$RUNNER_TEMP"/*.pem
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging sally.apk | grep -E "^(package|uses-permission)"
           python3 phone/release/describe.py sally.apk
+          ls -l sally.apk
 
       # A pretend browser taps through the screens, which takes about a minute
       # and needs no pretend phone.

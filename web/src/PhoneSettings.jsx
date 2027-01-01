@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { CAN_READ, readsAnswers, setReadsAnswers } from "./voice.js";
 import { api, post } from "./lib.js";
+import { PHONE } from "./phone.js";
 import { Loading, Panel, Pick, Switch } from "./ui.jsx";
 
 const LANGUAGES = ["", "English", "French", "Spanish", "Portuguese", "Arabic", "Swahili", "Hausa", "Yoruba", "Igbo", "German", "Hindi", "Chinese"];
@@ -27,7 +28,92 @@ function useHabits(onError) {
   return [habits, (values) => send(post("/habits", values, "PUT")), send];
 }
 
-export function StylePage({ onError }) {
+const SPEAKERS = { F1: "Woman 1", F2: "Woman 2", M1: "Man 1", M2: "Man 2" };
+const LICENCE = "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE";
+
+/** Which voice reads aloud: the phone's own, or Supertonic once it's downloaded. */
+function VoiceChoice({ ask, onError }) {
+  const [now, setNow] = useState(null);
+  const call = (what, body, method) =>
+    (body ? post(what, body, method) : api(what, method && { method })).then(setNow, (err) => onError(err.message));
+
+  useEffect(() => {
+    call("/speech");
+    // Leaving the page must not leave a sample talking.
+    return () => PHONE?.hush?.();
+  }, []);
+  useEffect(() => {
+    if (now?.state !== "downloading") return undefined;
+    const timer = window.setInterval(() => call("/speech"), 500);
+    return () => window.clearInterval(timer);
+  }, [now?.state]);
+
+  if (!now?.can) return null;
+  const size = `${Math.round(now.size / 1_000_000)} MB`;
+  const share = Math.min(1, now.had / now.size);
+  const licence = async () => {
+    const yes = await ask({ title: "Open this address?", text: LICENCE, action: "Open it" });
+    if (yes) PHONE.open(LICENCE);
+  };
+
+  return (
+    <section className="voices">
+      <Pick
+        label="Voice that reads aloud"
+        value={now.chosen}
+        options={[
+          { value: "phone", label: "Your phone's own" },
+          { value: "supertonic", label: "Supertonic", hint: "Smoother. A download that runs on your phone" },
+        ]}
+        onChange={(chosen) => call("/speech", { chosen }, "PUT")}
+      />
+      {now.chosen === "supertonic" && now.state !== "ready" && (
+        <>
+          <p className="muted">
+            Supertonic runs on your phone, so the words it reads don&rsquo;t leave it. It&rsquo;s a {size} download,
+            best on Wi-Fi. Until it&rsquo;s here, your phone&rsquo;s own voice reads. Its licence (OpenRAIL-M) forbids
+            some uses, such as passing its voice off as a real person.
+          </p>
+          {now.state === "downloading" && (
+            <div className="download" role="progressbar" aria-label="Download" aria-valuenow={Math.round(share * 100)}>
+              <span aria-hidden="true">
+                <i style={{ transform: `scaleX(${share})` }} />
+              </span>
+              <p>{Math.round(share * 100)}% of {size}</p>
+            </div>
+          )}
+          {now.problem && <p className="problem" role="alert">{now.problem}</p>}
+          <div className="actions">
+            {now.state === "downloading" ? (
+              <button className="secondary" onClick={() => call("/speech", undefined, "DELETE")}>Stop</button>
+            ) : (
+              <button className="primary" onClick={() => call("/speech/download", {}, "POST")}>Download, {size}</button>
+            )}
+            <button className="quiet" onClick={licence}>Read its licence</button>
+          </div>
+        </>
+      )}
+      {now.chosen === "supertonic" && now.state === "ready" && (
+        <>
+          <Pick
+            label="Speaker"
+            value={now.speaker}
+            options={now.speakers.map((one) => ({ value: one, label: SPEAKERS[one] || one }))}
+            onChange={(speaker) => call("/speech", { speaker }, "PUT")}
+          />
+          <div className="actions">
+            <button className="secondary" onClick={() => PHONE.speak("Hello, I'm Sally. This is how I sound when I read to you.")}>
+              Hear it
+            </button>
+            <button className="quiet" onClick={() => call("/speech", undefined, "DELETE")}>Remove it, frees {size}</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function StylePage({ ask, onError }) {
   const [habits, change] = useHabits(onError);
   const [aloud, setAloud] = useState(readsAnswers);
   const [manner, setManner] = useState(null);
@@ -40,7 +126,7 @@ export function StylePage({ onError }) {
       {CAN_READ && (
         <Switch
           label="Read answers aloud"
-          about="With your phone's own voice, as each one arrives"
+          about="Each one as it arrives"
           on={aloud}
           onChange={(on) => {
             setReadsAnswers(on);
@@ -48,6 +134,7 @@ export function StylePage({ onError }) {
           }}
         />
       )}
+      {CAN_READ && <VoiceChoice ask={ask} onError={onError} />}
       <Pick
         label="Language of her answers"
         value={habits.language ?? ""}

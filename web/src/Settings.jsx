@@ -514,7 +514,7 @@ export function SettingsSheet({
         )}
         {panel === "model" && <ModelPage model={model} onChange={onModel} ask={ask} />}
         {panel === "usage" && <UsagePage onError={onError} />}
-        {panel === "style" && <StylePage onError={onError} />}
+        {panel === "style" && <StylePage ask={ask} onError={onError} />}
         {panel === "remember" && <RememberPage onError={onError} />}
         {panel === "asking" && <AskingPage onError={onError} />}
         {panel === "look" && <div className="panel">{looks}</div>}

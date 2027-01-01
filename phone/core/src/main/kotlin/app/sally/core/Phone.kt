@@ -34,6 +34,8 @@ class Phone(
     pauses: List<Long> = Model.PAUSES,
     /** Where the files that jobs made are kept. Without it they stay with Mika. */
     media: File? = null,
+    /** The voice you can download. Null where the phone can't run it. */
+    private val voices: VoicePack? = null,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
@@ -88,6 +90,7 @@ class Phone(
             "health" -> return json("status" to "ok", "name" to "SALLY", "version" to version, "build" to build)
             "system" -> return JSONObject()
             "mika" -> return mikaPage(method, id, data)
+            "speech" -> return speechPage(method, id, data)
             "update" -> {
                 val page = updates ?: throw Problem("Updates don't work here.")
                 return when (id) {
@@ -460,6 +463,29 @@ class Phone(
         else -> throw Problem("Not found.", 404)
     }
 
+    /* ---------- the voice that reads aloud ---------- */
+
+    /** The Supertonic speaker to read with. Null: use the phone's own voice. */
+    fun speaker(): String? = if (store.setting(VOICE) == SUPERTONIC && voices?.ready == true) {
+        store.setting(SPEAKER) ?: VoicePack.SPEAKERS.first()
+    } else {
+        null
+    }
+
+    private fun speechPage(method: String, action: String?, data: JSONObject): JSONObject {
+        val pack = voices ?: return json("can" to false)
+        when {
+            action == "download" && method == "POST" -> pack.download()
+            method == "DELETE" -> pack.remove()
+            method == "PUT" -> {
+                data.text("chosen")?.let { store.setting(VOICE, if (it == SUPERTONIC) SUPERTONIC else null) }
+                data.text("speaker")?.let { if (it in VoicePack.SPEAKERS) store.setting(SPEAKER, it) }
+            }
+        }
+        return pack.now().put("can", true).put("chosen", store.setting(VOICE) ?: "phone")
+            .put("speaker", store.setting(SPEAKER) ?: VoicePack.SPEAKERS.first()).put("speakers", list(VoicePack.SPEAKERS))
+    }
+
     /* ---------- connecting Mika ---------- */
 
     private fun mikaPage(method: String, action: String?, data: JSONObject): JSONObject {
@@ -500,6 +526,9 @@ class Phone(
 
     private companion object {
         const val PORT = "mika_port"
+        const val VOICE = "voice"
+        const val SPEAKER = "speaker"
+        const val SUPERTONIC = "supertonic"
         const val ROUNDS = 6
         const val MOST_TOOLS = 16
         const val MOST_RESULT = 12_000
