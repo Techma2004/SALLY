@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.8.2",
+    "added": [
+      "Reading aloud with Supertonic goes from one sentence to the next without stopping, on a phone that's fast enough. A slower phone pauses less than before. Choose the voice under Voice, in Settings."
+    ],
+    "fixed": [
+      "Numbered lists and titles like Dr. are no longer cut apart when read aloud."
+    ],
+    "untried": "Tried on a computer with the same kind of chip as a phone, not yet on a phone."
+  },
+  {
     "version": "0.8.1",
     "added": [
       "Voice has its own page now: choose Supertonic or your phone's voice under Voice, in Settings.",

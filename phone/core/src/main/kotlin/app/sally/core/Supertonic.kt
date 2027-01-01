@@ -18,7 +18,7 @@ import java.util.Random
  * Written from Supertone's Java example (MIT licence): see phone/licences/supertonic.txt.
  * The model itself is under the OpenRAIL-M licence, which you get with the download.
  */
-class Supertonic(folder: File, speaker: String) : AutoCloseable {
+class Supertonic(folder: File, speaker: String, threads: Int = THREADS) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val sessions = mutableListOf<OrtSession>()
     private val tensors = mutableListOf<OnnxTensor>()
@@ -46,8 +46,7 @@ class Supertonic(folder: File, speaker: String) : AutoCloseable {
 
         val options = OrtSession.SessionOptions()
         try {
-            // Four threads keep a phone quick without warming it for nothing.
-            options.setIntraOpNumThreads(minOf(4, Runtime.getRuntime().availableProcessors()))
+            options.setIntraOpNumThreads(threads)
             duration = load(folder, "duration_predictor", options)
             encoder = load(folder, "text_encoder", options)
             estimator = load(folder, "vector_estimator", options)
@@ -152,8 +151,14 @@ class Supertonic(folder: File, speaker: String) : AutoCloseable {
         /** More steps sound a little cleaner and take longer. */
         const val STEPS = 6
         const val SPEED = 1.05f
+        /** Four threads keep a phone quick without warming it for nothing. */
+        val THREADS = minOf(4, Runtime.getRuntime().availableProcessors())
         private const val MOST_SECONDS = 60
         private const val PIECE = 240
+        private const val JOIN = 160
+        private val SENTENCE_END = Regex("(?<=[.!?…。])\\s+")
+        /** A full stop that doesn't end a sentence: a title, or the number of a list item. */
+        private val NOT_AN_END = Regex("(^|\\s)(Mr|Mrs|Ms|Dr|Prof|St|vs|e\\.g|i\\.e|\\d{1,2})\\.$")
 
         /** The text as the model was taught to read it, marked with its language. */
         fun prepare(text: String, lang: String = if (mostlyLatin(text)) "en" else "na"): String {
@@ -180,20 +185,34 @@ class Supertonic(folder: File, speaker: String) : AutoCloseable {
          * still being made. The first piece is one sentence.
          */
         fun pieces(text: String): List<String> {
-            val sentences = text.split(Regex("(?<=[.!?…。])\\s+|\\n+")).map { it.trim() }.filter { it.any(Char::isLetterOrDigit) }
             val all = mutableListOf<String>()
-            for (sentence in sentences.flatMap { cut(it) }) {
-                if (all.size > 1 && all.last().length + sentence.length < PIECE) all[all.lastIndex] = "${all.last()} $sentence" else all += sentence
+            for (sentence in text.split("\n").flatMap { sentences(it) }.flatMap { cut(it) }) {
+                if (all.size > 1 && all.last().length + sentence.length < JOIN) all[all.lastIndex] = "${all.last()} $sentence" else all += sentence
             }
             return all
+        }
+
+        /** One line's sentences. A line with no mark at its end gets one, so it isn't run into the next. */
+        private fun sentences(line: String): List<String> {
+            val found = mutableListOf<String>()
+            for (part in line.trim().split(SENTENCE_END)) {
+                if (found.isNotEmpty() && NOT_AN_END.containsMatchIn(found.last())) found[found.lastIndex] = "${found.last()} $part" else found += part
+            }
+            val said = found.filter { it.any(Char::isLetterOrDigit) }.toMutableList()
+            if (said.isNotEmpty() && said.last().last() !in ".!?…。:;,'\")]}") said[said.lastIndex] = said.last() + "."
+            return said
         }
 
         /** A very long sentence is cut at a comma or a space. */
         private fun cut(sentence: String): List<String> {
             if (sentence.length <= PIECE) return listOf(sentence)
             val head = sentence.take(PIECE)
-            val at = head.lastIndexOf(", ").takeIf { it > PIECE / 3 }?.plus(1) ?: head.lastIndexOf(' ').takeIf { it > 0 } ?: PIECE
-            return listOf(sentence.take(at).trim()) + cut(sentence.substring(at).trim())
+            val comma = head.lastIndexOf(", ").takeIf { it > PIECE / 3 }?.plus(1)
+            val space = head.lastIndexOf(' ').takeIf { it > 0 }
+            val at = comma ?: space ?: PIECE
+            // Cut between words, it mustn't sound like the end of a sentence.
+            val first = sentence.take(at).trim() + if (comma == null && space != null) "," else ""
+            return listOf(first) + cut(sentence.substring(at).trim())
         }
 
         private val PLAIN = listOf(

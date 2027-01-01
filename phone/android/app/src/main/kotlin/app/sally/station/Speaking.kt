@@ -3,14 +3,16 @@ package app.sally.station
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
+import app.sally.core.ReadAhead
 import app.sally.core.Supertonic
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Reads with the downloaded voice. Each sentence is made on its own and played
- * while the next one is made, so the first words come soon.
+ * Reads with the downloaded voice. The sound is made a piece at a time, ahead of
+ * what's playing, so the first words come soon and the rest follows on.
  */
 class Speaking(private val folder: File) {
     private val work = Executors.newSingleThreadExecutor()
@@ -34,12 +36,16 @@ class Speaking(private val folder: File) {
                 playing = out
                 out.play()
                 var written = 0
-                val pause = FloatArray(voice.sampleRate / 5)
-                for (piece in Supertonic.pieces(text)) {
-                    if (turn.get() != mine) break
-                    val sound = voice.say(piece)
-                    written += play(out, sound, mine) + play(out, pause, mine)
+                ReadAhead(voice.sampleRate) { turn.get() != mine }.read(
+                    Supertonic.pieces(text),
+                    make = { piece, steps -> voice.say(piece, steps = steps) },
+                ) { sound ->
+                    // Ahead of the threads making the sound, so the speaker isn't kept waiting.
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                    written += play(out, sound, mine)
                 }
+                // Silence after the words, so even a short reading fills the speaker enough to start.
+                play(out, FloatArray(out.bufferSizeInFrames), mine)
                 // Waits for the speaker to finish, but never forever.
                 var last = -1
                 var still = 0
@@ -55,6 +61,7 @@ class Speaking(private val folder: File) {
                 unload()
                 if (turn.get() == mine) failed()
             } finally {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                 playing = null
                 track?.release()
             }
@@ -110,8 +117,8 @@ class Speaking(private val folder: File) {
                     .build(),
             )
             .setAudioFormat(format)
-            // Half a second of sound, at four bytes a sample.
-            .setBufferSizeInBytes(maxOf(least, rate * 2))
+            // A second of sound, at four bytes a sample.
+            .setBufferSizeInBytes(maxOf(least, rate * 4))
             .build()
     }
 }
