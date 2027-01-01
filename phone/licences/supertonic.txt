@@ -1,7 +1,7 @@
 Sally's Supertonic.kt follows Supertone's Java example, under the licence below.
-The voice model that you can download is Supertonic 3 by Supertone, in the
-smaller int8 copy that soniqo publishes, under the OpenRAIL-M licence. That
-licence comes with the download.
+The voice model that you can download is Supertonic 3 by Supertone, under the
+OpenRAIL-M licence. That licence comes with the download. Three of its four
+parts are the smaller int8 copies that soniqo publishes under the same licence.
 
 MIT License
 

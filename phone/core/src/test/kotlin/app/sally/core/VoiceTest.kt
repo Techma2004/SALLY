@@ -89,7 +89,7 @@ class VoiceTest {
     @Test
     fun `the real voice is pinned and of the size the notes say`() {
         assertTrue(VoicePack.FILES.all { it.print.length == 40 || it.print.length == 64 })
-        assertEquals(103_559_403L, VoicePack(folder).size)
+        assertEquals(179_341_216L, VoicePack(folder).size)
     }
 
     @Test

@@ -15,7 +15,8 @@ SAID = "hello i'm sally this is how i sound when i read to you your meeting is o
 
 
 def words(text):
-    return re.findall(r"[a-z']+|\d+", text.lower().replace("10:30", "half past ten").replace("10 30", "half past ten"))
+    text = text.lower().replace("10:30", "half past ten").replace("10 30", "half past ten")
+    return re.findall(r"[a-z']+|\d+", re.sub(r"\b10\b", "ten", text))
 
 
 def sound(path):
