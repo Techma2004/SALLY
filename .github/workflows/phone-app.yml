@@ -17,9 +17,35 @@ concurrency:
 
 env:
   PRETEND_PHONE: ${{ contains(github.event.head_commit.message, '[pretend phone]') }}
-  TRY_VOICE: ${{ contains(github.event.head_commit.message, '[try voice]') }}
 
 jobs:
+  # Downloads the real voice, about 104 MB, has it speak and has another program
+  # listen. It runs on the same kind of chip as a phone, and only when the commit
+  # message holds "[try voice]".
+  voice:
+    if: contains(github.event.head_commit.message, '[try voice]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Try the downloadable voice
+        run: |
+          SALLY_VOICE_TRY="$RUNNER_TEMP/voice-try" phone/android/gradlew --no-daemon -p phone/core test --tests '*VoiceTryTest' --rerun
+          python3 -m venv "$RUNNER_TEMP/ears"
+          "$RUNNER_TEMP/ears/bin/pip" install --quiet faster-whisper==1.2.1
+          "$RUNNER_TEMP/ears/bin/python" phone/test/hear_voice.py "$RUNNER_TEMP/voice-try"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: "!cancelled()"
+        with:
+          name: voice-samples
+          path: ${{ runner.temp }}/voice-try/sample-*.wav
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -42,21 +68,6 @@ jobs:
 
       - name: Test Sally's rules and her link to Mika
         run: phone/android/gradlew --no-daemon -p phone/core test
-
-      # Downloads the real voice, about 104 MB, has it speak and has another
-      # program listen. Only when the commit message holds "[try voice]".
-      - name: Try the downloadable voice
-        if: env.TRY_VOICE == 'true'
-        run: |
-          SALLY_VOICE_TRY="$RUNNER_TEMP/voice-try" phone/android/gradlew --no-daemon -p phone/core test --tests '*VoiceTryTest' --rerun
-          python3 -m pip install --quiet faster-whisper==1.2.1
-          python3 phone/test/hear_voice.py "$RUNNER_TEMP/voice-try"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.TRY_VOICE == 'true' && !cancelled()
-        with:
-          name: voice-samples
-          path: ${{ runner.temp }}/voice-try/sample-*.wav
 
       # Test builds sign themselves with a key that goes away with this machine.
       # Only phone-release.yml uses Sally's lasting key.

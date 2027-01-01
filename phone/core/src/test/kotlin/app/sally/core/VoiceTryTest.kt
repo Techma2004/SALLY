@@ -21,8 +21,8 @@ class VoiceTryTest {
         assertTrue(pack.ready, pack.now().toString())
 
         val times = StringBuilder()
-        // Every speaker, and one of them with fewer and more steps, to weigh speed against clearness.
-        val tries = VoicePack.SPEAKERS.map { it to Supertonic.STEPS } + listOf("F1" to 4, "F1" to 8)
+        // Every speaker with a few step counts, to weigh speed against clearness.
+        val tries = listOf(4, Supertonic.STEPS, 8).flatMap { steps -> VoicePack.SPEAKERS.map { it to steps } }
         for ((speaker, steps) in tries) {
             val loading = System.nanoTime()
             Supertonic(pack.where, speaker).use { voice ->
