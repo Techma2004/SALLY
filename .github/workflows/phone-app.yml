@@ -40,12 +40,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ears"
           "$RUNNER_TEMP/ears/bin/pip" install --quiet faster-whisper==1.2.1
           "$RUNNER_TEMP/ears/bin/python" phone/test/hear_voice.py "$RUNNER_TEMP/voice-try"
-      # A one-off comparison. Nothing here goes into the app.
-      - name: Try Kitten on the same sentences
-        if: "!cancelled()"
-        run: |
-          "$RUNNER_TEMP/ears/bin/pip" install --quiet sherpa-onnx==2.0.4
-          "$RUNNER_TEMP/ears/bin/python" phone/test/try_kitten.py "$RUNNER_TEMP/voice-try"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: "!cancelled()"
         with:
