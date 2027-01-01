@@ -130,7 +130,7 @@ await tap("Share poster.png",100,S()); await tap("Open poster.png in an app",100
 // Chats can be searched by what was said in them.
 await drawer(); const find=d.querySelector(".side .find"); type(find,"zebra"); await until(()=>d.querySelector(".side").textContent.includes("No chat has those words"),"no match"); type(find,""); await z(150);
 // "What's new" has a button to the page a new thing is on.
-await drawer(); await tap("Settings",300); has("New in Sally "+latest,P().textContent); await tap("Open Voice",500); has("Read answers aloud",P().textContent); await tap("All settings",400); await tap("Got it",300); assert(!P().textContent.includes("New in Sally")); await tap("Done",200,P());
+await drawer(); await tap("Settings",300); has("New in Sally "+latest,P().textContent); await tap("Open Reminders",500); has("Remind me to",P().textContent); await tap("All settings",400); await tap("Got it",300); assert(!P().textContent.includes("New in Sally")); await tap("Done",200,P());
 // A newer version is highlighted in Settings.
 await drawer(); await tap("Settings",300); await tap("App updates",400); await tap("Check for updates",700); await tap("All settings",500); has("Sally 0.2-try is here",P().textContent); has("A pretend new thing",P().textContent); await tap("See what",400); has("You have Sally 0.1-try",P().textContent); await tap("Done",200,P());
 // A downloadable voice: choose it, download it, pick a speaker and hear it.
