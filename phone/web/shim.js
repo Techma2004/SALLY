@@ -21,6 +21,14 @@ const pick = (action) =>
     phone.file(serial, action);
   });
 
+/** Android's voice typing. What it hears comes back as the answer. */
+const hear = () =>
+  new Promise((done) => {
+    serial += 1;
+    waiting.set(serial, done);
+    phone.listen(serial);
+  });
+
 /** One message to Sally. Her answer arrives in pieces, as the stream the chat reads. */
 const talk = (body, signal) =>
   new Promise((done, fail) => {
@@ -74,7 +82,7 @@ window.sallyBack = () => {
 
 window.fetch = async (path, { method = "GET", body, signal } = {}) => {
   if (path === "/chat/stream") return talk(body, signal);
-  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : path === "/skills/file" ? await pick("skill") : await ask(method, path, body);
+  const { status, text } = path.startsWith("/backup/") ? await pick(path.slice(8)) : path === "/skills/file" ? await pick("skill") : path === "/voice/listen" ? await hear() : await ask(method, path, body);
   if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
   return new Response(text, { status });
 };

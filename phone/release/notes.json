@@ -1,5 +1,24 @@
 [
   {
+    "version": "0.6.0",
+    "added": [
+      "Speak to Sally: tap the microphone, check the words, then send.",
+      "Read aloud: any answer, with your phone's own voice.",
+      "Share text from another app to Sally, or select words anywhere and choose Ask Sally.",
+      "Hold Sally's icon for New chat or Speak to Sally.",
+      "Ask next with one tap: Simpler, Shorter, More detail or Example.",
+      "Ways to start on the first screen: Teach me, Quiz me, Help me write and Plan.",
+      "Code in answers is coloured."
+    ],
+    "fixed": [
+      "Gemini answers sooner, because Sally now asks newer models to think briefly.",
+      "When Gemini is busy or the line drops, Sally asks again before giving up.",
+      "When a model isn't free with your key, Sally says so, and shows Google's error code.",
+      "Gemini's free models come first in the list."
+    ],
+    "untried": "Tested with stand-ins for the services, not yet on a real phone or with a real Google key."
+  },
+  {
     "version": "0.5.0",
     "added": [
       "Several model providers, each with its own key. Tap one to chat with it, without typing a key again.",

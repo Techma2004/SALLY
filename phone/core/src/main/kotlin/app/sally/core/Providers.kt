@@ -14,7 +14,10 @@ import kotlin.concurrent.thread
  * in the phone's protected storage under its provider's id, and goes only to
  * the address it was typed for.
  */
-class Providers(private val store: Store, private val vault: Vault, private val patience: Long, private val clock: () -> Long) {
+class Providers(
+    private val store: Store, private val vault: Vault, private val patience: Long, private val clock: () -> Long,
+    private val pauses: List<Long> = Model.PAUSES,
+) {
     /** [state]: "ready", "later" (it may work another time), "refused" or "untested". [why]: in plain words. */
     data class One(val id: String, val title: String?, val address: String, val model: String, val state: String, val why: String?, val at: Long) {
         val name get() = title ?: Model.host(address)
@@ -50,7 +53,7 @@ class Providers(private val store: Store, private val vault: Vault, private val 
     /** The one Sally talks with. */
     fun current(): One? = store.setting(USED)?.let { id -> all().firstOrNull { it.id == id && vault.read(id) != null } }
 
-    fun model(one: One) = Model(one.address, one.model, vault.read(one.id) ?: throw Problem("The key of ${one.name} is gone. Paste it again."), one.title)
+    fun model(one: One) = Model(one.address, one.model, vault.read(one.id) ?: throw Problem("The key of ${one.name} is gone. Paste it again."), one.title, pauses)
 
     /** What else could answer. Those that refused the key or the model are left out. */
     fun others(than: String) = all().filter { it.id != than && it.state != "refused" }

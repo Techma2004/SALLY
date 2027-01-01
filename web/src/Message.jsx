@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, ThumbsDown, ThumbsUp,
+  Check, Copy, Ellipsis, Link2, RefreshCw, Reply as ReplyIcon, Share2, SmilePlus, Square, ThumbsDown, ThumbsUp, Volume2,
 } from "lucide-react";
 import { clock, copy, share } from "./lib.js";
 import { buzz, flyFrom } from "./motion.js";
@@ -8,6 +8,7 @@ import { PHONE } from "./phone.js";
 import { Rich } from "./Rich.jsx";
 import { TaskCard } from "./Tasks.jsx";
 import { Sheet } from "./ui.jsx";
+import { CAN_READ, readAloud, useReading } from "./voice.js";
 
 const REACTIONS = [
   ["❤️", "Love"],
@@ -18,6 +19,13 @@ const REACTIONS = [
   ["❓", "Question"],
 ];
 const HOLD_MS = 420;
+// One tap asks the next thing, without typing it.
+const FOLLOW = [
+  ["Simpler", "Explain that more simply."],
+  ["Shorter", "Say that in a few lines."],
+  ["More detail", "Go into more detail, step by step."],
+  ["Example", "Give me an example of that."],
+];
 
 /** Only a message Sally has saved can be answered or reacted to. */
 const saved = (item) => typeof item.id === "number";
@@ -212,6 +220,7 @@ export function LiftedMessage({ lifted, onClose, onReact, onMore, onReply, onSou
     saved(item) && ["Reply", ReplyIcon, onReply],
     ["Copy", Copy, () => copy(item.content, say)],
     ["Share", Share2, () => share(item.content, say)],
+    CAN_READ && item.role !== "user" && ["Read aloud", Volume2, readAloud],
     item.role !== "user" && ["Sources", Link2, onSources],
   ].filter(Boolean);
 
@@ -280,8 +289,9 @@ const KEPT = "remembered: ";
 const INSTEAD = "instead of: ";
 
 export function Message({
-  item, quoted, newest, lit, onLift, onReact, onAgain, onJump, onSources, tasks, jobs, say,
+  item, quoted, newest, lit, onLift, onReact, onAgain, onJump, onSources, onFollow, tasks, jobs, say,
 }) {
+  const reading = useReading() === item.id;
   const ref = useRef(null);
   const [copied, setCopied] = useState(false);
   const mine = item.role === "user";
@@ -393,6 +403,7 @@ export function Message({
           <div className="tools">
             {button(copied ? "Copied" : "Copy", copied ? Check : Copy, onCopy)}
             {button("Share", Share2, () => share(item.content, say))}
+            {CAN_READ && button(reading ? "Stop reading" : "Read aloud", reading ? Square : Volume2, () => readAloud(item))}
             {saved(item) && (
               <>
                 {button("Good answer", ThumbsUp, () => onReact(item, "👍"), {
@@ -413,6 +424,14 @@ export function Message({
           )}
           {item.stopped && <span>Stopped</span>}
           <time dateTime={item.created_at}>{clock(item.created_at)}</time>
+        </div>
+      )}
+
+      {newest && onFollow && !item.streaming && !started.length && item.route?.startsWith("model → ") && (
+        <div className="follow enter" role="group" aria-label="Ask next">
+          {FOLLOW.map(([label, ask]) => (
+            <button key={label} onClick={() => onFollow(ask)}>{label}</button>
+          ))}
         </div>
       )}
     </div>

@@ -211,6 +211,8 @@ class StandInModel(var key: String = "sk-test-123456") : AutoCloseable {
 class StandInGoogle(val key: String = "AQ.made-up-key-for-this-test-0123456789") : AutoCloseable {
     val asked = mutableListOf<JSONObject>()
     @Volatile var refuse: Pair<Int, String>? = null
+    /** This many questions find the service busy before it answers. */
+    @Volatile var busy = 0
     @Volatile var script: (JSONObject) -> List<JSONObject> = { listOf(said("Hello"), said(" there", "STOP")) }
 
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
@@ -229,11 +231,15 @@ class StandInGoogle(val key: String = "AQ.made-up-key-for-this-test-0123456789")
                 call.requestHeaders.getFirst("x-goog-api-key") != key || call.requestHeaders.getFirst("Authorization") != null ->
                     send(401, """{"error":{"code":401,"message":"API key not valid.","status":"UNAUTHENTICATED"}}""")
                 no != null -> send(no.first, """{"error":{"code":${no.first},"message":"${no.second}"}}""")
+                busy > 0 && path.endsWith(":streamGenerateContent") -> {
+                    busy--
+                    send(503, """{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}""")
+                }
                 path == "models" -> send(
                     200,
                     """{"models":[{"name":"models/gemini-b","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-a","supportedGenerationMethods":["generateContent"]},{"name":"models/words","supportedGenerationMethods":["embedContent"]}]}""",
                 )
-                path == "models/gemini-a:streamGenerateContent" && call.requestURI.query == "alt=sse" -> {
+                path.startsWith("models/gemini-") && path.endsWith(":streamGenerateContent") && call.requestURI.query == "alt=sse" -> {
                     val request = JSONObject(body)
                     asked += request
                     call.responseHeaders.add("Content-Type", "text/event-stream")

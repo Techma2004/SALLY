@@ -69,6 +69,20 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging sally.apk | grep -E "^(package|uses-permission)"
           python3 phone/release/describe.py sally.apk
 
+      # A pretend browser taps through the screens, which takes about a minute
+      # and needs no pretend phone.
+      - name: Tap through the screens
+        run: |
+          node phone/web/build.mjs "$RUNNER_TEMP/screens"
+          npm install --prefix "$RUNNER_TEMP/taps" --no-audit --no-fund jsdom@25.0.1
+          cp phone/test/tap_through.mjs "$RUNNER_TEMP/taps/"
+          python3 phone/test/stand_in.py > "$RUNNER_TEMP/mika.log" 2>&1 &
+          python3 phone/test/stand_in_model.py > "$RUNNER_TEMP/model.log" 2>&1 &
+          phone/android/gradlew --no-daemon -q -p phone/core serve > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 120); do curl -s http://127.0.0.1:5690/health > /dev/null && break; sleep 1; done
+          SALLY_SCREENS="$RUNNER_TEMP/screens" timeout 300 node "$RUNNER_TEMP/taps/tap_through.mjs" \
+            || { cat "$RUNNER_TEMP/serve.log"; exit 1; }
+
       - name: Start a pretend phone
         if: env.PRETEND_PHONE == 'true'
         run: |

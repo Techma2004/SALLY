@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_sally">Ask Sally</string>
+    <string name="new_chat">New chat</string>
+    <string name="speak">Speak to Sally</string>
+</resources>

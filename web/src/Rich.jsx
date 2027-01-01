@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { colour } from "./highlight.js";
 import { blocks, pieces } from "./markdown.js";
 import { Shell } from "./ui.jsx";
 
@@ -37,6 +38,7 @@ const Line = ({ text }) => <Pieces list={pieces(text)} />;
 
 function CodeBlock({ text, language }) {
   const [copied, setCopied] = useState(false);
+  const coloured = useContext(Streaming) ? null : colour(text, language);
 
   const onCopy = async () => {
     try {
@@ -58,7 +60,13 @@ function CodeBlock({ text, language }) {
         </button>
       </div>
       <pre>
-        <code>{text}</code>
+        <code>
+          {coloured
+            ? coloured.map((piece, at) =>
+                typeof piece === "string" ? piece : <span className={`hl-${piece[0]}`} key={at}>{piece[1]}</span>
+              )
+            : text}
+        </code>
       </pre>
     </div>
   );

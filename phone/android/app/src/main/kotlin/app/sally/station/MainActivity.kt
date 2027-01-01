@@ -12,6 +12,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -44,6 +48,9 @@ class MainActivity : Activity() {
     @Volatile private var shown = ""
     private val talks = ConcurrentHashMap<Int, AtomicBoolean>()
 
+    /** Text or a shortcut that opened Sally, until the page takes it. */
+    @Volatile private var brought: String? = null
+
     @Volatile var visible = false
         private set
 
@@ -54,6 +61,32 @@ class MainActivity : Activity() {
         makeRoomForBars()
         open()
         app.screen = this
+        // After a restart by Android, what came with the first start is old news.
+        if (state == null) receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /* ---------- from other apps ---------- */
+
+    private fun receive(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val text = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+            else -> null
+        }?.toString()?.trim()?.take(MAX_SHARED)?.ifEmpty { null }
+        val action = when (intent.action) {
+            "$packageName.NEW_CHAT" -> "new"
+            "$packageName.SPEAK" -> "speak"
+            // Words from another app start a chat of their own.
+            else -> if (text != null) "new" else null
+        } ?: return
+        brought = JSONObject().put("text", text).put("action", action).toString()
+        run("window.sallyShared?.()")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -82,12 +115,14 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         visible = false
+        hushNow()
         super.onStop()
     }
 
     override fun onDestroy() {
         if (app.screen === this) app.screen = null
         calls.shutdown()
+        voice?.shutdown()
         web.destroy()
         super.onDestroy()
     }
@@ -101,6 +136,67 @@ class MainActivity : Activity() {
                 else -> moveTaskToBack(true)
             }
         }
+    }
+
+    /* ---------- speaking to Sally, and hearing her ---------- */
+
+    private var heard = 0
+
+    private fun listenFor(id: Int) {
+        heard = id
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        runCatching { startActivityForResult(intent, VOICE) }
+            .onFailure { answer(id, 400, """{"detail":"This phone has no voice typing. Turn on Google's voice input, then try again."}""") }
+    }
+
+    private var voice: TextToSpeech? = null
+    private var voiceReady = false
+    private var toRead: String? = null
+
+    private fun readOut(text: String) {
+        toRead = text
+        if (voiceReady) return sayNow()
+        if (voice != null) return // It's still starting, and reads the newest words then.
+        voice = TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (status == TextToSpeech.SUCCESS) {
+                    voiceReady = true
+                    voice?.setOnUtteranceProgressListener(
+                        object : UtteranceProgressListener() {
+                            override fun onStart(id: String?) = Unit
+                            override fun onDone(id: String?) { if (id == LAST) run("window.sallySpoke?.()") }
+                            @Deprecated("The form every Android version calls")
+                            override fun onError(id: String?) = run("window.sallySpoke?.()")
+                        },
+                    )
+                    sayNow()
+                } else {
+                    voice = null
+                    toRead = null
+                    Toast.makeText(this, "This phone has no voice for reading aloud.", Toast.LENGTH_LONG).show()
+                    run("window.sallySpoke?.()")
+                }
+            }
+        }
+    }
+
+    private fun sayNow() {
+        val engine = voice ?: return
+        val text = toRead ?: return
+        toRead = null
+        engine.stop()
+        // A long answer goes in pieces, because the phone's voice takes only so much at once.
+        val parts = text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)
+        parts.forEachIndexed { at, part ->
+            engine.speak(part, TextToSpeech.QUEUE_ADD, null, if (at == parts.lastIndex) LAST else "part$at")
+        }
+    }
+
+    private fun hushNow() {
+        toRead = null
+        voice?.stop()
+        if (::web.isInitialized) run("window.sallySpoke?.()")
     }
 
     /* ---------- a copy of everything, in a file you choose ---------- */
@@ -120,6 +216,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Enough for one file, without another library")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == VOICE) {
+            // Nothing heard, or you closed it: no words, and no fuss.
+            val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            return answer(heard, 200, JSONObject().put("text", words).toString())
+        }
         val file = data?.data
         val id = asked
         if (result != RESULT_OK || file == null) return answer(id, 200, """{"cancelled":true}""")
@@ -281,6 +382,20 @@ class MainActivity : Activity() {
             runOnUiThread { runCatching { startActivity(Intent(action, url)) } }
         }
 
+        /** Voice typing. The words come back as the answer to [id]. */
+        @JavascriptInterface
+        fun listen(id: Int) = runOnUiThread { listenFor(id) }
+
+        @JavascriptInterface
+        fun speak(text: String) = runOnUiThread { readOut(text.take(40_000)) }
+
+        @JavascriptInterface
+        fun hush() = runOnUiThread { hushNow() }
+
+        /** What opened Sally, handed over once. */
+        @JavascriptInterface
+        fun taken(): String = brought.orEmpty().also { brought = null }
+
         /** "save", "open" or "skill": you choose the file, in Android's own file screen. */
         @JavascriptInterface
         fun file(id: Int, action: String) = runOnUiThread { pickFile(id, action) }
@@ -358,6 +473,9 @@ class MainActivity : Activity() {
         const val SAVE = 2
         const val OPEN = 3
         const val SKILL = 8
+        const val VOICE = 9
+        const val LAST = "end"
+        const val MAX_SHARED = 6_000
         const val MAX_COPY = 50_000_000
     }
 }

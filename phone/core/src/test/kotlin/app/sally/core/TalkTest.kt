@@ -13,7 +13,7 @@ class TalkTest {
     private val service = StandInModel()
     private val mika = StandIn()
     private val vault = TestVault()
-    private val phone = Phone(TestDb(), vault, "test")
+    private val phone = Phone(TestDb(), vault, "test", pauses = listOf(10L, 20L))
     private val token = "Ab3_".repeat(10) + "xYz"
 
     @AfterTest fun close() { service.close(); mika.close() }

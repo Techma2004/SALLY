@@ -13,6 +13,8 @@ class ModelTrouble(
     message: String,
     /** The key and the model may well be right, and only the moment is wrong. */
     val later: Boolean = false,
+    /** Asking once more, right away, often works. */
+    val again: Boolean = false,
 ) : Exception(message)
 
 /**
@@ -21,7 +23,11 @@ class ModelTrouble(
  * It only ever writes: an answer, or a job it proposes. Whether a job may start
  * is decided somewhere else, by plain rules and by you.
  */
-class Model(private val address: String, private val name: String, private val key: String, title: String? = null) {
+class Model(
+    private val address: String, private val name: String, private val key: String, title: String? = null,
+    /** How long to wait before asking a busy service again, in milliseconds. */
+    private val pauses: List<Long> = PAUSES,
+) {
     private val google = Google.address(address)
     private val place = title ?: if (google != null) Google.NAME else host(address)
     @Volatile private var line: HttpURLConnection? = null
@@ -29,8 +35,12 @@ class Model(private val address: String, private val name: String, private val k
     /** The service was there and got the question. */
     @Volatile private var reached = false
 
+    /** Nobody waits for the answer any more, so nothing is asked again. */
+    @Volatile private var over = false
+
     /** Ends a request that nobody waits for any more. */
     fun hangUp() {
+        over = true
         line?.disconnect()
     }
 
@@ -126,7 +136,35 @@ class Model(private val address: String, private val name: String, private val k
     }
 
     fun talk(
-        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false }, counting: Boolean = true,
+        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer> = emptyList(), stopped: () -> Boolean = { false },
+        onText: (String) -> Unit,
+    ): Reply {
+        var shown = false
+        var tries = 0
+        while (true) {
+            try {
+                return once(turns, tools, offers, stopped, counting = true, thinking = thinks()) {
+                    shown = true
+                    onText(it)
+                }
+            } catch (trouble: ModelTrouble) {
+                // Once words are on the screen, asking again would say them twice.
+                if (!trouble.again || shown || tries >= pauses.size) throw trouble
+                val until = System.nanoTime() + pauses[tries++] * 1_000_000
+                while (System.nanoTime() < until && !stopped() && !over) Thread.sleep(20)
+                if (stopped() || over) throw trouble
+            }
+        }
+    }
+
+    /**
+     * Newer Gemini models think long before the first word unless asked not to,
+     * which on a phone looks like no connection.
+     */
+    private fun thinks() = google != null && THINKERS.containsMatchIn(name.removePrefix("models/"))
+
+    private fun once(
+        turns: List<Turn>, tools: Set<Tool>, offers: List<Offer>, stopped: () -> Boolean, counting: Boolean, thinking: Boolean,
         onText: (String) -> Unit,
     ): Reply {
         val messages = turns.map { it.raw ?: json("role" to it.role, "content" to it.text) }
@@ -141,19 +179,24 @@ class Model(private val address: String, private val name: String, private val k
         val path = if (google == null) "chat/completions"
         else "models/${URLEncoder.encode(name.removePrefix("models/"), "UTF-8")}:streamGenerateContent?alt=sse"
 
-        return open(path, if (google == null) body else Google.body(messages, known)) { line ->
+        return open(path, if (google == null) body else Google.body(messages, known, thinking)) { line ->
             val status = line.responseCode
             val why = if (status == 200) null else why(line)
             val unclear = status in setOf(400, 422) && why?.clear == false
             if (unclear && asksCount) {
                 // It may not know that wish. Ask again without it.
                 line.disconnect()
-                return@open talk(turns, tools, offers, stopped, counting = false, onText = onText)
+                return@open once(turns, tools, offers, stopped, counting = false, thinking, onText)
+            }
+            if (unclear && thinking) {
+                // It may not take that wish about thinking.
+                line.disconnect()
+                return@open once(turns, tools, offers, stopped, counting, thinking = false, onText)
             }
             if (unclear && known.isNotEmpty() && turns.none { it.raw != null }) {
                 // Some models can't use tools. They can still talk.
                 line.disconnect()
-                return@open talk(turns, emptySet(), emptyList(), stopped, counting = false, onText = onText)
+                return@open once(turns, emptySet(), emptyList(), stopped, counting = false, thinking = false, onText)
             }
             if (why != null) throw trouble(status, why)
             val reply = if (google == null && line.contentType.orEmpty().contains("json")) whole(line, tools, offers, onText) else stream(line, tools, offers, stopped, onText)
@@ -192,7 +235,7 @@ class Model(private val address: String, private val name: String, private val k
                     break
                 }
                 val part = runCatching { JSONObject(data) }.getOrNull()?.let { own?.common(it) ?: it } ?: continue
-                if (part.has("error") && !part.isNull("error")) throw ModelTrouble("The model service stopped with an error. Try again.")
+                if (part.has("error") && !part.isNull("error")) throw ModelTrouble("The model service stopped with an error. Try again.", later = true, again = true)
                 usage(part)?.let { cost = it } // It's a running total, so the last one counts.
                 val choice = part.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 if (choice.text("finish_reason") != null) ended = true
@@ -219,7 +262,7 @@ class Model(private val address: String, private val name: String, private val k
         }
         val text = withoutThoughts(said.toString()).trim()
         // A job from half an answer may be half a job.
-        if (!ended && text.isEmpty()) throw ModelTrouble("The connection to the model dropped. Try again.")
+        if (!ended && text.isEmpty()) throw ModelTrouble("The connection to the model dropped. Try again.", later = true, again = calls.isEmpty())
         return reply(text, tools, offers, if (ended) calls.values.toList() else emptyList(), thoughts.toString().ifEmpty { null }).also { it.usage = cost }
     }
 
@@ -291,37 +334,56 @@ class Model(private val address: String, private val name: String, private val k
         } catch (error: SocketTimeoutException) {
             throw if (reached) ModelTrouble("$place didn't answer in time. It may be busy. Try again, or choose another model.", later = true) else unreachable()
         } catch (error: IOException) {
-            throw unreachable()
+            // A line that drops after it was made is often fine the second time.
+            throw unreachable(again = reached)
         } finally {
             line.disconnect()
         }
     }
 
-    private fun unreachable() = ModelTrouble("I can't reach $place. Check your internet connection, then try again.", later = true)
+    private fun unreachable(again: Boolean = false) =
+        ModelTrouble("I can't reach $place. Check your internet connection, then try again.", later = true, again = again)
 
-    /** What a refusal is about. The service's text is only looked at, never shown. */
-    private class Why(val key: Boolean, val country: Boolean, val model: Boolean) {
+    /**
+     * What a refusal is about. The service's text is only looked at, never shown.
+     * [code]: Google's own short name for the fault, which holds nothing of yours.
+     */
+    private class Why(val key: Boolean, val country: Boolean, val model: Boolean, val unpaid: Boolean, val code: String?) {
         val clear get() = key || country || model
     }
 
     private fun why(line: HttpURLConnection): Why {
-        val words = runCatching { line.errorStream.use { it.start(4_000) }.lowercase() }.getOrDefault("")
+        val said = runCatching { line.errorStream.use { it.start(4_000) } }.getOrDefault("")
+        val words = said.lowercase()
         return Why(
             // Gemini answers 400 for a wrong key, and calls it an "API key" or an "Auth key".
             key = listOf("api key", "api_key", "auth key", "invalid_auth").any { it in words },
             country = "location is not supported" in words,
             model = "model" in words && listOf("not found", "not exist", "not_found", "unknown model", "invalid model").any { it in words },
+            // Google says "limit: 0" when a free key may not use a model at all.
+            unpaid = Regex("limit: 0(?![0-9])").containsMatchIn(words),
+            code = CODE.find(said)?.groupValues?.get(1)?.takeIf { google != null },
         )
     }
 
     private fun trouble(status: Int, why: Why): ModelTrouble {
+        val plain = plain(status, why)
+        val code = why.code ?: return plain
+        return ModelTrouble("${plain.message} (Google's code: $status $code)", plain.later, plain.again)
+    }
+
+    private fun plain(status: Int, why: Why): ModelTrouble {
         val settings = "in Settings, under Model."
+        val paid = google != null && PAID.containsMatchIn(name.removePrefix("models/"))
         return when {
             why.country -> ModelTrouble("$place isn't offered in the country you're connected from. Choose another service $settings")
             status == 401 || (why.key && status in setOf(400, 403)) -> ModelTrouble(
                 "$place didn't accept your model key. " + if (google != null)
                     "Copy the key again from the place where it works, and paste it $settings A key you've just made can take a few minutes."
                 else "Check it $settings",
+            )
+            status == 429 && why.unpaid -> ModelTrouble(
+                "$place gives no free use of \"$name\". Choose a Flash model $settings Or turn on billing for your key.",
             )
             status == 403 -> ModelTrouble("$place knows your key but doesn't let it use \"$name\". Choose another model $settings")
             status == 404 || (why.model && status in setOf(400, 422)) ->
@@ -331,18 +393,24 @@ class Model(private val address: String, private val name: String, private val k
             status == 413 -> ModelTrouble("That was too long for the model. Start a new chat, or write less.")
             status == 429 -> ModelTrouble(
                 "$place says your limit is used up for now, or it's asked too often. Wait a little, then try again. " +
-                    "Apps with a key from the same account share one limit.",
+                    "Apps with a key from the same account share one limit." +
+                    if (paid) " A free key can't use \"$name\": choose a Flash model $settings" else "",
                 later = true,
             )
             status in 300..399 -> ModelTrouble("That address points somewhere else, so I didn't send your key on. Check it $settings")
-            status in setOf(503, 529) -> ModelTrouble("$place is too busy right now. Try again in a minute, or choose another model.", later = true)
-            status in 500..599 -> ModelTrouble("$place has a problem right now. Try again later.", later = true)
+            status in setOf(503, 529) -> ModelTrouble("$place is too busy right now. Try again in a minute, or choose another model.", later = true, again = true)
+            status in 500..599 -> ModelTrouble("$place has a problem right now. Try again later.", later = true, again = true)
             else -> ModelTrouble("$ODD ($status)")
         }
     }
 
     companion object {
         private const val MAX_TEXT = 200_000
+        val PAUSES = listOf(1_000L, 3_000L)
+        private val THINKERS = Regex("^gemini-(3|4|helium|flash|pro)")
+        /** Google's models that a key without billing can't use. */
+        private val PAID = Regex("^gemini-(4-carbon|4-neon|3\\.1-pro|3-pro)")
+        private val CODE = Regex("\"status\"\\s*:\\s*\"([A-Z_]{3,40})\"")
         private const val ODD = "The model service gave an answer I can't use."
 
         fun host(address: String): String = runCatching { URI(address).host }.getOrNull().orEmpty()

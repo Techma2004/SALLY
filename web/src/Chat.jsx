@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, ChevronDown, ChevronUp, EllipsisVertical, ListPlus, Plus, Square,
-  SquarePen, X,
+  ArrowDown, ArrowUp, Bot, CalendarCheck, ChevronDown, ChevronUp, EllipsisVertical, GraduationCap, Lightbulb, ListPlus,
+  Mic, PenLine, Plus, Square, SquarePen, X,
 } from "lucide-react";
 import { TOUCH, nameOf } from "./lib.js";
 import { LiftedMessage, Message, Quote, SourcesSheet } from "./Message.jsx";
@@ -10,6 +10,7 @@ import { PHONE } from "./phone.js";
 import { EmojiSheet } from "./EmojiSheet.jsx";
 import { TaskCard, TaskDetail, isActive } from "./Tasks.jsx";
 import { Loading, Mark, Split, Top } from "./ui.jsx";
+import { CAN_HEAR, after, listen } from "./voice.js";
 
 // In the app each one is a job that only looks something up, so it works without a model.
 const STARTERS = PHONE
@@ -19,6 +20,14 @@ const STARTERS = PHONE
       "/task List the files in my Downloads folder",
     ]
   : ["What time is it?", "How is my machine doing?", "What do you know about me?"];
+
+// With a model, a tap starts the sentence and you finish it.
+const IDEAS = [
+  [GraduationCap, "Teach me", "step by step", "Teach me step by step: "],
+  [Lightbulb, "Quiz me", "and check my answers", "Quiz me, one question at a time, on "],
+  [PenLine, "Help me write", "a message or a post", "Help me write "],
+  [CalendarCheck, "Plan", "my day or a project", "Help me plan "],
+];
 
 /** A dot that travels along the line until the first word arrives. */
 function Thinking() {
@@ -39,7 +48,7 @@ function Thinking() {
   );
 }
 
-function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
+function Welcome({ tasks, jobs, onSend, onIdea, onNewTask, onHelp }) {
   const live = tasks.filter(isActive).slice(0, 3);
 
   return (
@@ -61,13 +70,36 @@ function Welcome({ tasks, jobs, onSend, onNewTask, onHelp }) {
         </section>
       )}
 
+      {PHONE && jobs.model?.connected && (
+        <ul className="ideas">
+          {IDEAS.map(([Icon, title, about, start], at) => (
+            <li key={title} style={{ "--at": at }}>
+              <button onClick={() => onIdea(start)}>
+                <Icon size={20} aria-hidden="true" />
+                <strong>{title}</strong>
+                <small>{about}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {PHONE && jobs.model && !jobs.model.connected && (
+        <button className="setup" onClick={jobs.onModel}>
+          <Bot size={22} aria-hidden="true" />
+          <span>
+            <strong>Add a model to start chatting</strong>
+            <small>Gemini, OpenAI, Groq and more</small>
+          </span>
+        </button>
+      )}
+
       <ul className="starters">
         <li>
           <button onClick={onNewTask}>
             <ListPlus size={18} aria-hidden="true" /> Start a job that runs by itself
           </button>
         </li>
-        {STARTERS.map((prompt) => (
+        {!jobs.model?.connected && STARTERS.map((prompt) => (
           <li key={prompt}>
             <button onClick={() => onSend(prompt)}>{prompt.replace("/task ", "")}</button>
           </li>
@@ -115,6 +147,10 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd }) {
     command.run();
   };
   const submit = () => send(message, { from: boxRef.current.getBoundingClientRect() });
+  const hear = () =>
+    listen()
+      .then((words) => words && write(after(message, words)))
+      .catch((err) => onError(err.message));
 
   const onKeyDown = (event) => {
     if (open) {
@@ -225,6 +261,10 @@ function Composer({ chat, place, commands, onNewTask, onError, jobs, onEnd }) {
           // It has a place of its own, so it never covers what you read.
           <button className="send down" onClick={onEnd} aria-label="Go to the newest message" title="Newest message">
             <ArrowDown size={20} />
+          </button>
+        ) : CAN_HEAR && !message.trim() ? (
+          <button className="send" onClick={hear} aria-label="Speak to Sally" title="Speak">
+            <Mic size={20} />
           </button>
         ) : (
           <button
@@ -471,6 +511,14 @@ export function ChatPage({
             tasks={tasks}
             jobs={jobs}
             onSend={chat.send}
+            onIdea={(start) => {
+              chat.write(start);
+              window.setTimeout(() => {
+                const box = chat.inputRef.current;
+                box?.focus();
+                box?.setSelectionRange(start.length, start.length);
+              }, 60);
+            }}
             onNewTask={onNewTask}
             onHelp={onHelp}
           />
@@ -502,6 +550,7 @@ export function ChatPage({
                 onReact={chat.react}
                 onJump={jump}
                 onSources={setSources}
+                onFollow={busy ? null : chat.send}
                 // A job's message would start its jobs a second time.
                 onAgain={
                   item === newest && !busy && typeof item.id === "number" &&

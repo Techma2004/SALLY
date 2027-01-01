@@ -29,12 +29,14 @@ class Phone(
     private val build: String? = null,
     /** You switched looking for updates by itself on or off. */
     private val autoChanged: (Boolean) -> Unit = {},
+    /** Waits before asking a busy model again, in milliseconds. */
+    pauses: List<Long> = Model.PAUSES,
 ) {
     class Answer(val status: Int, val body: JSONObject)
 
     private val store = Store(db)
     private val upkeep = Upkeep(db)
-    private val providers = Providers(store, vault, patience, clock)
+    private val providers = Providers(store, vault, patience, clock, pauses)
     private val connections = Connections(db, vault, providers::owns)
     private val skills = Skills(db, project)
     private val plugins = Plugins(db, skills, connections, project)

@@ -20,6 +20,21 @@ const STARTS = [
   ["sk-or-", "OpenRouter"], ["sk-ant-", "Anthropic"], ["sk-proj-", "OpenAI"], ["gsk_", "Groq"], ["AIza", "Google Gemini"],
   ["AQ.", "Google Gemini"], ["xai-", "xAI Grok"], ["nvapi-", "Nvidia"], ["hf_", "Hugging Face"],
 ];
+// Free with a Google key, and quick enough for a phone.
+const GOOD_START = "gemini-3.8-flash";
+// What Google's price page gives no free use of.
+const PAID = /^gemini-(4-carbon|4-neon|3\.1-pro|3-pro)/;
+
+/** The models to show. Google's free ones come first, and the others say what they need. */
+function offered(service, names) {
+  const options = names.map((name) => ({ value: name, label: name }));
+  if (service !== "Google Gemini") return options;
+  return [
+    ...options.filter((one) => !PAID.test(one.value)),
+    ...options.filter((one) => PAID.test(one.value)).map((one) => ({ ...one, hint: "Needs billing turned on" })),
+  ];
+}
+
 const STATES = { ready: "Works", later: "Can't answer now", refused: "Needs a fix", untested: "Not tested" };
 
 function hostOf(address) {
@@ -85,7 +100,7 @@ function Provider({ one, first, onChange, onOpen, onBack, ask }) {
   const choose = (service) => {
     if (service === form.service) return;
     setNames(null);
-    put({ service, address: find(service)?.address || "", name: "" });
+    put({ service, address: find(service)?.address || "", name: service === "Google Gemini" ? GOOD_START : "" });
   };
   const run = async (what, call, done) => {
     setBusy(what);
@@ -230,7 +245,7 @@ function Provider({ one, first, onChange, onOpen, onBack, ask }) {
         <Pick
           label="Model"
           value={form.name}
-          options={models.map((name) => ({ value: name, label: name }))}
+          options={offered(form.service, models)}
           onChange={(name) => put({ name })}
           placeholder={form.address ? "Choose a model" : "Choose the service first"}
           disabled={!form.address}

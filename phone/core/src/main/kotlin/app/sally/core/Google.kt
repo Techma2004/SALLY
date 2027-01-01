@@ -53,6 +53,7 @@ internal class Google {
         private const val HOST = "generativelanguage.googleapis.com"
         // As in Mika's GeminiModel.kt, Apache-2.0: see phone/licences/mika.txt.
         private const val UNSIGNED = "skip_thought_signature_validator"
+        private val OTHER = Regex("-(tts|image|banana|embedding|live|transcribe|robotics|omni|audio|decision)|lyria|genie|veo-|aqa")
         private val REFUSED = setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII")
 
         /** Its own address, when [address] is Google's. */
@@ -66,9 +67,11 @@ internal class Google {
         fun names(answer: JSONObject) = answer.optJSONArray("models")?.objects().orEmpty()
             .filter { "generateContent" in it.optJSONArray("supportedGenerationMethods")?.toString().orEmpty() }
             .mapNotNull { it.text("name") }
+            // Google lists its voice, picture and music makers here too.
+            .filterNot { OTHER.containsMatchIn(it) }
 
         /** [messages] and [tools] are in the common form. */
-        fun body(messages: List<JSONObject>, tools: List<JSONObject>): JSONObject {
+        fun body(messages: List<JSONObject>, tools: List<JSONObject>, quick: Boolean = false): JSONObject {
             val rules = mutableListOf<JSONObject>()
             val contents = mutableListOf<JSONObject>()
             val calls = mutableMapOf<String, JSONObject>()
@@ -110,6 +113,7 @@ internal class Google {
             }
 
             val body = json("contents" to list(contents))
+            if (quick) body.put("generationConfig", json("thinkingConfig" to json("thinkingLevel" to "low")))
             if (rules.isNotEmpty()) body.put("systemInstruction", json("parts" to list(rules)))
             if (tools.isNotEmpty()) {
                 val known = tools.map { it.getJSONObject("function") }.map {

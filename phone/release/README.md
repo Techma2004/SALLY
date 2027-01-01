@@ -72,7 +72,7 @@ it is public. To change it on a phone:
    update page and its release notes all come from there.
 2. Push, and wait until the "Phone app" tests pass.
 3. Push a tag with that number, or make it in a browser: open
-   [the page that starts 0.5.0](https://github.com/Techma2004/SALLY/releases/new?tag=phone-v0.5.0&target=feat%2Fphone-app&title=Sally+0.5.0+is+being+prepared&body=This+page+disappears+when+the+new+version+is+ready.+Please+use+%22Sally+for+Android%22+instead.&prerelease=1)
+   [the page that starts 0.6.0](https://github.com/Techma2004/SALLY/releases/new?tag=phone-v0.6.0&target=feat%2Fphone-app&title=Sally+0.6.0+is+being+prepared&body=This+page+disappears+when+the+new+version+is+ready.+Please+use+%22Sally+for+Android%22+instead.&prerelease=1)
    and press **Publish release**. It removes itself when the build is done.
 4. The owner approves it under **Actions**, "Phone release".
 

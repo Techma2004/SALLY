@@ -15,6 +15,10 @@
 
     <queries>
         <package android:name="com.wangzan101.mika" />
+        <!-- So Sally can find the phone's voice, to read answers aloud. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -44,6 +48,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="sally" android:host="back" />
             </intent-filter>
+            <!-- "Share" from another app, and "Ask Sally" on words you've chosen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="@string/ask_sally">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <receiver android:name=".InstallAnswer" android:exported="false" />

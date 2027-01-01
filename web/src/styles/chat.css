@@ -233,3 +233,24 @@
 .used { margin: 10px 0 0; }
 
 .earlier { display: block; margin: 4px auto 14px; }
+
+/* Ask the next thing with one tap. */
+.follow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.follow button { min-height: 40px; padding: 0 14px; font-size: 15px; color: var(--accent); background: var(--accent-soft); border-radius: 20px; transition: transform var(--quick) var(--out); }
+.follow button:active { transform: scale(0.96); }
+
+/* First screen: ways to start. */
+.ideas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+.ideas li { animation: idea var(--calm) var(--out) both; animation-delay: calc(var(--at) * 45ms); }
+.ideas button, .setup { display: grid; align-content: start; gap: 4px; width: 100%; height: 100%; padding: 14px; text-align: left; background: var(--surface); border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); transition: transform var(--quick) var(--out); }
+.ideas button:active, .setup:active { transform: scale(0.97); }
+.ideas svg, .setup svg { color: var(--accent); }
+.ideas small, .setup small { color: var(--muted); font-size: 14px; }
+.setup { display: flex; align-items: center; gap: 14px; margin-top: 22px; }
+.setup span { display: grid; gap: 2px; }
+@keyframes idea { from { opacity: 0; transform: translateY(8px); } }
+
+.hl-comment { color: var(--muted); font-style: italic; }
+.hl-text { color: color-mix(in srgb, var(--accent) 45%, var(--text)); }
+.hl-number { color: color-mix(in srgb, #c2702a 70%, var(--text)); }
+.hl-word { color: var(--accent); font-weight: 600; }

@@ -15,6 +15,7 @@ import { ChatUsage } from "./PhoneSettings.jsx";
 import { Menu, Sheet, Shell, Toast, useAsk } from "./ui.jsx";
 import { useChat } from "./useChat.js";
 import { usePlace } from "./usePlace.js";
+import { after, listen } from "./voice.js";
 import { listWorkers, usual } from "./workers.js";
 import "./styles/base.css";
 import "./styles/shell.css";
@@ -106,6 +107,9 @@ function App() {
   const [startedBy, setStartedBy] = useState(null);
   const phone = !useMedia("(min-width: 900px)");
   const [frame] = useState(() => ({ current: null }));
+  // What another app, or a shortcut, brought along, and whether it can go in yet.
+  const [incoming, setIncoming] = useState(null);
+  const [ready, setReady] = useState(false);
 
   const chat = useChat({ userId, onError: setError, onJobs: setStartedBy });
   useOldCacheCleanup();
@@ -147,7 +151,10 @@ function App() {
       api("/mika").then(setMika, fail);
       api("/model").then(setModel, fail);
     }
-    chat.load().catch((err) => !cancelled && err.message !== OFFLINE && fail(err));
+    chat
+      .load()
+      .catch((err) => !cancelled && err.message !== OFFLINE && fail(err))
+      .finally(() => !cancelled && setReady(true));
 
     const poll = () => {
       if (document.hidden) return;
@@ -334,6 +341,41 @@ function App() {
       ],
     });
   };
+
+  /* ---------- from other apps ---------- */
+
+  // Shared text, "Ask Sally" on chosen words, and the icon's shortcuts. The words
+  // only go into the box. Nothing is sent until you press send.
+  useEffect(() => {
+    if (!PHONE?.taken) return;
+    const take = () => {
+      const brought = PHONE.taken();
+      if (brought) setIncoming(JSON.parse(brought));
+    };
+    window.sallyShared = take;
+    take();
+    return () => delete window.sallyShared;
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !incoming) return;
+    setIncoming(null);
+    const { text, action } = incoming;
+    // A new chat starts only when Sally is free to leave this one.
+    if (action && !chat.busy) {
+      chat.blank();
+      setError("");
+    }
+    go("chat");
+    if (text) chat.write(after(action ? "" : chat.message, text));
+    if (action === "speak") {
+      listen()
+        .then((words) => words && chat.write(after(text || chat.message, words)))
+        .catch(fail);
+    } else {
+      window.setTimeout(() => chat.inputRef.current?.focus(), 80);
+    }
+  }, [ready, incoming]);
 
   /* ---------- jobs ---------- */
 

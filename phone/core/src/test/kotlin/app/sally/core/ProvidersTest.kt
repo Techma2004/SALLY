@@ -19,7 +19,7 @@ class ProvidersTest {
     private val second = StandInModel("sk-second-key-0123456789")
     private val db = TestDb()
     private val vault = TestVault()
-    private var phone = Phone(db, vault, "test", patience = 2)
+    private var phone = Phone(db, vault, "test", patience = 2, pauses = listOf(10L, 20L))
 
     @AfterTest fun close() { google.close(); first.close(); second.close() }
 
@@ -86,6 +86,29 @@ class ProvidersTest {
         assertEquals("user", answer.getString("role"))
         val response = answer.getJSONArray("parts").getJSONObject(0).getJSONObject("functionResponse")
         assertEquals("remember" to "g7", response.getString("name") to response.getString("id"))
+    }
+
+    @Test
+    fun `a thinking model is asked to answer soon, and a busy one is asked again`() {
+        addGoogle()
+        say("Hi")
+        assertFalse(google.asked.last().has("generationConfig"))
+
+        add(google.address, google.key, "gemini-3.8-flash", "Google Gemini")
+        ask("POST", "/model/${ask("GET", "/model").providers().last().getString("id")}/use")
+        google.busy = 2
+        assertEquals("Hello there", say("Hi").first.last().getString("answer"))
+        val wish = google.asked.last().getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertEquals("low", wish.getString("thinkingLevel"))
+
+        google.busy = 5
+        val problem = say("Hi").second!!.getString("detail")
+        assertContains(problem, "too busy")
+        assertContains(problem, "Google's code: 503 UNAVAILABLE")
+        google.busy = 0
+
+        google.refuse = 429 to "Quota exceeded for free tier, limit: 0, model: gemini-3.8-flash"
+        assertContains(say("Hi").second!!.getString("detail"), "gives no free use")
     }
 
     @Test
@@ -172,7 +195,7 @@ class ProvidersTest {
         store.setting("model_address", first.address)
         store.setting("model_name", "small-1")
         vault.save("model", first.key)
-        phone = Phone(db, vault, "test", patience = 2)
+        phone = Phone(db, vault, "test", patience = 2, pauses = listOf(10L, 20L))
         val page = ask("GET", "/model")
         assertTrue(page.getBoolean("connected"))
         assertEquals("small-1", page.providers().single().getString("name"))
