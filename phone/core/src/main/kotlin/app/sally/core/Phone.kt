@@ -351,7 +351,10 @@ class Phone(
                     if (wanted.isNotEmpty()) {
                         "To answer that, I'd have to read what Mika found for \"${wanted[0].text("goal")}\". It stays on this phone unless you send it."
                     } else reply.text.ifEmpty {
-                        if (thought.asked.isNotEmpty()) return@ifEmpty "Here's what I'd send. It waits for you."
+                        if (thought.asked.isNotEmpty()) {
+                            val own = thought.asked.all { it.first.server == Hands.SERVER }
+                            return@ifEmpty if (own) "It's ready. Tap the button to let me do it." else "Here's what I'd send. It waits for you."
+                        }
                         if (proposed.isEmpty()) throw ModelTrouble("The model sent an empty answer. Try again.")
                         if (proposed.size == 1) "Here's the job for Mika." else "Here are the jobs for Mika."
                     }

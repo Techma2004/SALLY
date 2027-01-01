@@ -154,7 +154,7 @@ class HandsTest {
 
         uses("set_alarm", json("hour" to 6, "minute" to 30))
         val answer = say("Wake me at half six")
-        assertContains(answer.getString("answer"), "Done.")
+        assertContains(answer.getString("answer"), "Tap the button")
         assertTrue(done.isEmpty())
         val job = phone.jobs.all().single()
         assertEquals("Set an alarm?", job.getJSONObject("ask").getString("title"))
